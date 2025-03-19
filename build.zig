@@ -18,12 +18,79 @@ pub fn build(b: *std.Build) void {
         "-fno-pie",
     };
 
+    const ULIB = b.addModule("ULIB", .{});
+
+    const perl_script_step = b.addSystemCommand(&[_][]const u8{
+        "sh",                                          "-c",
+        b.fmt("perl user/usys.pl > user/usys.S", .{}),
+    });
+
+    const script_step = b.step("script", "Run the Perl script");
+    script_step.dependOn(&perl_script_step.step);
+
+    const usys_obj = b.addObject(.{
+        .name = "usys",
+        .target = target,
+        .optimize = optimize,
+    });
+    usys_obj.addIncludePath(b.path("."));
+    // user_obj.setLinkerScript(source: LazyPath)
+
+    usys_obj.addCSourceFile(.{
+        .file = b.path("user/usys.S"),
+        .flags = user_flags,
+    });
+
+    const usys_install_obj = b.addInstallFile(
+        usys_obj.getEmittedBin(),
+        "../user/usys.o",
+    );
+    usys_install_obj.step.dependOn(&perl_script_step.step);
+    ULIB.addObject(usys_obj);
+    b.getInstallStep().dependOn(&usys_install_obj.step);
+
+    const user_libs = comptime [_][]const u8{
+        "ulib", "printf", "umalloc",
+    };
+
+    inline for (user_libs) |user_lib| {
+        const obj_name = std.fmt.comptimePrint(
+            "{s}",
+            .{user_lib},
+        );
+        const path = std.fmt.comptimePrint(
+            "user/{s}.c",
+            .{user_lib},
+        );
+        const install_path = std.fmt.comptimePrint(
+            "../user/{s}.o",
+            .{user_lib},
+        );
+        const user_obj = b.addObject(.{
+            .name = obj_name,
+            .target = target,
+            .optimize = optimize,
+        });
+        user_obj.addIncludePath(b.path("."));
+        user_obj.addCSourceFile(.{
+            .file = b.path(path),
+            .flags = user_flags,
+        });
+        const install_obj = b.addInstallFile(
+            user_obj.getEmittedBin(),
+            install_path,
+        );
+        install_obj.step.dependOn(&perl_script_step.step);
+        b.getInstallStep().dependOn(&install_obj.step);
+        ULIB.addObject(user_obj);
+    }
+
     const user_programs = comptime [_][]const u8{
         "cat",
         "echo",
         "forktest",
         "grep",
-        "init",
+        // "init",
         "kill",
         "ln",
         "ls",
@@ -50,7 +117,7 @@ pub fn build(b: *std.Build) void {
             "../user/{s}.o",
             .{user_program},
         );
-        const user_obj = b.addObject(.{
+        const user_obj = b.addExecutable(.{
             .name = obj_name,
             .target = target,
             .optimize = optimize,
@@ -64,10 +131,18 @@ pub fn build(b: *std.Build) void {
             user_obj.getEmittedBin(),
             install_path,
         );
-        // const install_exe = b.addInstallFile(
-        //     user_obj.getEmittedBin(),
-        //     install_path,
-        // );
+        const instal_artifact = b.addInstallArtifact(user_obj, .{
+            // .dest_dir = .{ .override = .{ .custom = "../user" } },
+        });
+        user_obj.setLinkerScript(b.path("user/user.ld"));
+        user_obj.link_z_max_page_size = 4096;
+        user_obj.entry = .disabled;
+
+        for (ULIB.link_objects.items) |object| {
+            user_obj.addObject(object.other_step);
+        }
         b.getInstallStep().dependOn(&install_obj.step);
+        b.getInstallStep().dependOn(&instal_artifact.step);
+        b.getInstallStep().dependOn(&instal_artifact.step);
     }
 }
