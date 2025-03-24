@@ -34,7 +34,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     usys_obj.addIncludePath(b.path("."));
-    // user_obj.setLinkerScript(source: LazyPath)
 
     usys_obj.addCSourceFile(.{
         .file = b.path("user/usys.S"),
@@ -85,12 +84,35 @@ pub fn build(b: *std.Build) void {
         ULIB.addObject(user_obj);
     }
 
+    const forktest_obj = b.addExecutable(.{
+        .name = "_forktest",
+        .target = target,
+        .optimize = optimize,
+    });
+    forktest_obj.addIncludePath(b.path("."));
+    forktest_obj.addCSourceFile(.{
+        .file = b.path("user/forktest.c"),
+        .flags = user_flags,
+    });
+    const install_forktest = b.addInstallArtifact(forktest_obj, .{
+        .dest_dir = .{ .override = .{ .custom = "../user" } },
+    });
+
+    forktest_obj.setLinkerScript(b.path("user/forktest.ld"));
+    forktest_obj.link_z_max_page_size = 4096;
+    forktest_obj.pie = false;
+    forktest_obj.entry = .{ .symbol_name = "main" };
+
+    const objects = ULIB.link_objects.items;
+    forktest_obj.addObject(objects[0].other_step);
+    forktest_obj.addObject(objects[1].other_step);
+    b.getInstallStep().dependOn(&install_forktest.step);
+
     const user_programs = comptime [_][]const u8{
         "cat",
         "echo",
-        "forktest",
         "grep",
-        // "init",
+        "init",
         "kill",
         "ln",
         "ls",
@@ -113,10 +135,7 @@ pub fn build(b: *std.Build) void {
             "user/{s}.c",
             .{user_program},
         );
-        const install_path = std.fmt.comptimePrint(
-            "../user/{s}.o",
-            .{user_program},
-        );
+
         const user_obj = b.addExecutable(.{
             .name = obj_name,
             .target = target,
@@ -127,22 +146,17 @@ pub fn build(b: *std.Build) void {
             .file = b.path(path),
             .flags = user_flags,
         });
-        const install_obj = b.addInstallFile(
-            user_obj.getEmittedBin(),
-            install_path,
-        );
         const instal_artifact = b.addInstallArtifact(user_obj, .{
-            // .dest_dir = .{ .override = .{ .custom = "../user" } },
+            .dest_dir = .{ .override = .{ .custom = "../user" } },
         });
         user_obj.setLinkerScript(b.path("user/user.ld"));
         user_obj.link_z_max_page_size = 4096;
-        user_obj.entry = .disabled;
+        user_obj.pie = false;
+        user_obj.entry = .{ .symbol_name = "start" };
 
         for (ULIB.link_objects.items) |object| {
             user_obj.addObject(object.other_step);
         }
-        b.getInstallStep().dependOn(&install_obj.step);
-        b.getInstallStep().dependOn(&instal_artifact.step);
         b.getInstallStep().dependOn(&instal_artifact.step);
     }
 }
