@@ -159,4 +159,22 @@ pub fn build(b: *std.Build) void {
         }
         b.getInstallStep().dependOn(&instal_artifact.step);
     }
+
+    const mkfs = b.addExecutable(.{
+        .name = "mkfs",
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
+
+    mkfs.addCSourceFile(.{
+        .file = b.path("mkfs/mkfs.c"),
+        .flags = &[_][]const u8{ "-Wall", "-Werror" },
+    });
+    mkfs.addIncludePath(b.path("."));
+    mkfs.linkLibC();
+    mkfs.pie = true;
+    const install_mkfs = b.addInstallArtifact(mkfs, .{
+        .dest_dir = .{ .override = .{ .custom = "../mkfs" } },
+    });
+    b.getInstallStep().dependOn(&install_mkfs.step);
 }

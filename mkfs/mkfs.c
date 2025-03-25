@@ -285,7 +285,7 @@ iappend(uint inum, void *xp, int n)
     }
     n1 = min(n, (fbn + 1) * BSIZE - off);
     rsect(x, buf);
-    bcopy(p, buf + off - (fbn * BSIZE), n1);
+    bcopy(p, buf + (off - (fbn * BSIZE)), n1);
     wsect(x, buf);
     n -= n1;
     off += n1;
