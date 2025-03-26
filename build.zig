@@ -5,7 +5,7 @@ pub fn build(b: *std.Build) void {
     // Standard optimization options allow the person running `zig build` to select
     // between Debug, ReleaseSafe, ReleaseFast, and ReleaseSmall. Here we do not
     // set a preferred release mode, allowing the user to decide how to optimize.
-    const optimize = b.standardOptimizeOption(.{});
+    const optimize = .ReleaseSmall;
 
     const user_flags = &[_][]const u8{
         "-Wall",               "-Werror",              "-O",                   "-fno-omit-frame-pointer",
@@ -163,7 +163,7 @@ pub fn build(b: *std.Build) void {
     const mkfs = b.addExecutable(.{
         .name = "mkfs",
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = .Debug,
     });
 
     mkfs.addCSourceFile(.{
