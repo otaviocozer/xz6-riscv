@@ -1,6 +1,13 @@
 const std = @import("std");
+const Step = std.Build.Step;
 
 pub fn build(b: *std.Build) void {
+    // const gpa = std.heap.GeneralPurposeAllocator(.{}).init;
+    // defer gpa.deinit();
+    //
+    // const user_installs = std.ArrayList(Step).init(gpa.allocator());
+    // // defer user_installs.deinit();
+
     const target = b.resolveTargetQuery(.{ .cpu_arch = .riscv64, .os_tag = .freestanding, .abi = .gnu });
     // Standard optimization options allow the person running `zig build` to select
     // between Debug, ReleaseSafe, ReleaseFast, and ReleaseSmall. Here we do not
@@ -177,4 +184,19 @@ pub fn build(b: *std.Build) void {
         .dest_dir = .{ .override = .{ .custom = "../mkfs" } },
     });
     b.getInstallStep().dependOn(&install_mkfs.step);
+
+    const mkfs_step = b.addSystemCommand(&[_][]const u8{
+        "mkfs/mkfs",       "fs.img",      "README",
+        "user/_cat",       "user/_echo",  "user/_forktest",
+        "user/_grep",      "user/_init",  "user/_kill",
+        "user/_ln",        "user/_ls",    "user/_mkdir",
+        "user/_rm",        "user/_sh",    "user/_stressfs",
+        "user/_usertests", "user/_grind", "user/_wc",
+        "user/_zombie",
+    });
+
+    for (b.getInstallStep().dependencies.items) |dependencie| {
+        mkfs_step.step.dependOn(dependencie);
+    }
+    b.getInstallStep().dependOn(&mkfs_step.step);
 }
