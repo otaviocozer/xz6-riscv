@@ -92,7 +92,7 @@ $U/initcode: $U/initcode.S
 	$(OBJDUMP) -S $U/initcode.o > $U/initcode.asm
 
 
-ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
+# ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
 
 # _%: %.o $(ULIB)
 # 	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $^
@@ -138,8 +138,8 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 
-fs.img: mkfs/mkfs README $(UPROGS)
-	mkfs/mkfs fs.img README $(UPROGS)
+# fs.img: mkfs/mkfs README $(UPROGS)
+# 	mkfs/mkfs fs.img README $(UPROGS)
 
 -include kernel/*.d user/*.d
 

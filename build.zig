@@ -1,29 +1,157 @@
 const std = @import("std");
-const Step = std.Build.Step;
+const Compile = std.Build.Step.Compile;
 
 pub fn build(b: *std.Build) void {
-    // const gpa = std.heap.GeneralPurposeAllocator(.{}).init;
-    // defer gpa.deinit();
-    //
-    // const user_installs = std.ArrayList(Step).init(gpa.allocator());
-    // // defer user_installs.deinit();
-
     const target = b.resolveTargetQuery(.{ .cpu_arch = .riscv64, .os_tag = .freestanding, .abi = .gnu });
     // Standard optimization options allow the person running `zig build` to select
     // between Debug, ReleaseSafe, ReleaseFast, and ReleaseSmall. Here we do not
     // set a preferred release mode, allowing the user to decide how to optimize.
     const optimize = .ReleaseSmall;
+    const kernel_optimize = .Debug;
 
     const user_flags = &[_][]const u8{
-        "-Wall",               "-Werror",              "-O",                   "-fno-omit-frame-pointer",
-        "-ggdb",               "-gdwarf-2",            "-mcmodel=medany",      "-fno-common",
-        "-nostdlib",           "-fno-builtin-strncpy", "-fno-builtin-strncmp", "-fno-builtin-strlen",
-        "-fno-builtin-memset", "-fno-builtin-memmove", "-fno-builtin-memcmp",  "-fno-builtin-log",
-        "-fno-builtin-bzero",  "-fno-builtin-strchr",  "-fno-builtin-exit",    "-fno-builtin-malloc",
-        "-fno-builtin-putc",   "-fno-builtin-free",    "-fno-builtin-memcpy",  "-Wno-main",
-        "-fno-builtin-printf", "-fno-builtin-fprintf", "-fno-builtin-vprintf", "-fno-stack-protector",
-        "-fno-pie",
+        "-Wall",               "-Werror",                 "-O",                   "-fno-omit-frame-pointer",
+        "-ggdb",               "-gdwarf-2",               "-mcmodel=medany",      "-fno-common",
+        "-nostdlib",           "-fno-builtin-strncpy",    "-fno-builtin-strncmp", "-fno-builtin-strlen",
+        "-fno-builtin-memset", "-fno-builtin-memmove",    "-fno-builtin-memcmp",  "-fno-builtin-log",
+        "-fno-builtin-bzero",  "-fno-builtin-strchr",     "-fno-builtin-exit",    "-fno-builtin-malloc",
+        "-fno-builtin-putc",   "-fno-builtin-free",       "-fno-builtin-memcpy",  "-Wno-main",
+        "-fno-builtin-printf", "-fno-builtin-fprintf",    "-fno-builtin-vprintf", "-fno-stack-protector",
+        "-fno-pie",            "-fno-sanitize=undefined",
     };
+
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    defer _ = gpa.deinit();
+    const allocator = gpa.allocator();
+
+    var kernel_objs = std.ArrayList(*Compile).init(allocator);
+    defer kernel_objs.deinit(); // Ensure memory is freed when we're done
+
+    const asm_filenames = comptime [_][]const u8{
+        "entry",
+        "trampoline",
+        "kernelvec",
+        "swtch",
+    };
+
+    inline for (asm_filenames) |asm_filename| {
+        const obj_name = std.fmt.comptimePrint(
+            "{s}",
+            .{asm_filename},
+        );
+        const path = std.fmt.comptimePrint(
+            "kernel/{s}.S",
+            .{asm_filename},
+        );
+        const install_path = std.fmt.comptimePrint(
+            "../kernel/{s}.o",
+            .{asm_filename},
+        );
+        const kernel_obj = b.addObject(.{
+            .name = obj_name,
+            .target = target,
+            .optimize = kernel_optimize,
+        });
+        kernel_obj.bundle_compiler_rt = false;
+        kernel_obj.bundle_ubsan_rt = false;
+        kernel_obj.addIncludePath(b.path("."));
+        kernel_obj.addCSourceFile(.{
+            .file = b.path(path),
+            .flags = user_flags,
+        });
+        const install_obj = b.addInstallFile(
+            kernel_obj.getEmittedBin(),
+            install_path,
+        );
+        kernel_objs.append(kernel_obj) catch |err| {
+            std.debug.print("An error has occurred: {}\n", .{err});
+            std.process.exit(1);
+        };
+        b.getInstallStep().dependOn(&install_obj.step);
+    }
+
+    const kernel_filenames = comptime [_][]const u8{
+        "start",
+        "console",
+        "printf",
+        "uart",
+        "kalloc",
+        "spinlock",
+        "string",
+        "main",
+        "vm",
+        "proc",
+        "trap",
+        "syscall",
+        "sysproc",
+        "bio",
+        "fs",
+        "log",
+        "sleeplock",
+        "file",
+        "pipe",
+        "exec",
+        "sysfile",
+        "plic",
+        "virtio_disk",
+    };
+
+    inline for (kernel_filenames) |kernel_filename| {
+        const obj_name = std.fmt.comptimePrint(
+            "{s}",
+            .{kernel_filename},
+        );
+        const path = std.fmt.comptimePrint(
+            "kernel/{s}.c",
+            .{kernel_filename},
+        );
+        const install_path = std.fmt.comptimePrint(
+            "../kernel/{s}.o",
+            .{kernel_filename},
+        );
+        const kernel_obj = b.addObject(.{
+            .name = obj_name,
+            .target = target,
+            .optimize = kernel_optimize,
+        });
+        kernel_obj.bundle_compiler_rt = false;
+        kernel_obj.bundle_ubsan_rt = false;
+        kernel_obj.addIncludePath(b.path("."));
+        kernel_obj.addCSourceFile(.{
+            .file = b.path(path),
+            .flags = user_flags,
+        });
+        const install_obj = b.addInstallFile(
+            kernel_obj.getEmittedBin(),
+            install_path,
+        );
+        kernel_objs.append(kernel_obj) catch |err| {
+            std.debug.print("An error has occurred: {}\n", .{err});
+            std.process.exit(1);
+        };
+        b.getInstallStep().dependOn(&install_obj.step);
+    }
+
+    const kernel_obj = b.addExecutable(.{
+        .name = "kernel",
+        .target = target,
+        .optimize = kernel_optimize,
+    });
+    kernel_obj.bundle_compiler_rt = false;
+    kernel_obj.bundle_ubsan_rt = false;
+    kernel_obj.addIncludePath(b.path("."));
+    const install_kernel = b.addInstallArtifact(kernel_obj, .{
+        .dest_dir = .{ .override = .{ .custom = "../kernel" } },
+    });
+    kernel_obj.setLinkerScript(b.path("kernel/kernel.ld"));
+    kernel_obj.entry = .disabled;
+    kernel_obj.link_z_max_page_size = 4096;
+    kernel_obj.pie = false;
+
+    for (kernel_objs.items) |object| {
+        kernel_obj.addObject(object);
+    }
+    b.getInstallStep().dependOn(&install_kernel.step);
 
     const ULIB = b.addModule("ULIB", .{});
 
