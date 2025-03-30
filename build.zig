@@ -327,4 +327,28 @@ pub fn build(b: *std.Build) void {
         mkfs_step.step.dependOn(dependencie);
     }
     b.getInstallStep().dependOn(&mkfs_step.step);
+
+    const qemu_step = b.addSystemCommand(&[_][]const u8{
+        "qemu-system-riscv64",
+        "-machine",
+        "virt",
+        "-bios",
+        "none",
+        "-kernel",
+        "kernel/kernel",
+        "-m",
+        "128M",
+        "-smp",
+        "3",
+        "-nographic",
+        "-global",
+        "virtio-mmio.force-legacy=false",
+        "-drive",
+        "file=fs.img,if=none,format=raw,id=x0",
+        "-device",
+        "virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0",
+    });
+
+    qemu_step.step.dependOn(b.getInstallStep());
+    b.step("qemu", "run qemu").dependOn(&qemu_step.step);
 }
