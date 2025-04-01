@@ -70,8 +70,19 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&install_obj.step);
     }
 
+    const start_zig = b.addObject(.{
+        .name = "start_zig",
+        .target = target,
+        .optimize = kernel_optimize,
+        .root_source_file = b.path("kernel/start.zig"),
+        .code_model = .medium,
+    });
+    const install_zig = b.addInstallArtifact(start_zig, .{
+        .dest_dir = .{ .override = .{ .custom = "../kernel" } },
+    });
+    b.getInstallStep().dependOn(&install_zig.step);
+
     const kernel_filenames = comptime [_][]const u8{
-        "start",
         "console",
         "printf",
         "uart",
@@ -151,6 +162,7 @@ pub fn build(b: *std.Build) void {
     for (kernel_objs.items) |object| {
         kernel_obj.addObject(object);
     }
+    kernel_obj.addObject(start_zig);
     b.getInstallStep().dependOn(&install_kernel.step);
 
     const ULIB = b.addModule("ULIB", .{});
