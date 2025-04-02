@@ -71,16 +71,28 @@ pub fn build(b: *std.Build) void {
     }
 
     const start_zig = b.addObject(.{
-        .name = "start_zig",
+        .name = "start",
         .target = target,
         .optimize = kernel_optimize,
         .root_source_file = b.path("kernel/start.zig"),
         .code_model = .medium,
     });
-    const install_zig = b.addInstallArtifact(start_zig, .{
+    const install_start_zig = b.addInstallArtifact(start_zig, .{
         .dest_dir = .{ .override = .{ .custom = "../kernel" } },
     });
-    b.getInstallStep().dependOn(&install_zig.step);
+    b.getInstallStep().dependOn(&install_start_zig.step);
+
+    const main_zig = b.addObject(.{
+        .name = "main",
+        .target = target,
+        .optimize = kernel_optimize,
+        .root_source_file = b.path("kernel/main.zig"),
+        .code_model = .medium,
+    });
+    const install_main_zig = b.addInstallArtifact(start_zig, .{
+        .dest_dir = .{ .override = .{ .custom = "../kernel" } },
+    });
+    b.getInstallStep().dependOn(&install_main_zig.step);
 
     const kernel_filenames = comptime [_][]const u8{
         "console",
@@ -89,7 +101,6 @@ pub fn build(b: *std.Build) void {
         "kalloc",
         "spinlock",
         "string",
-        "main",
         "vm",
         "proc",
         "trap",
@@ -163,6 +174,7 @@ pub fn build(b: *std.Build) void {
         kernel_obj.addObject(object);
     }
     kernel_obj.addObject(start_zig);
+    kernel_obj.addObject(main_zig);
     b.getInstallStep().dependOn(&install_kernel.step);
 
     const ULIB = b.addModule("ULIB", .{});

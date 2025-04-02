@@ -1,6 +1,6 @@
 const riscv = @import("riscv.zig");
-const NCPU = 8;
-export const stack0: [4096 * NCPU]u8 align(16) = undefined;
+const param = @import("param.zig");
+export const stack0: [4096 * param.NCPU]u8 align(16) = undefined;
 extern fn main() void;
 
 // __attribute__ ((aligned (16))) char stack0[4096 * NCPU];

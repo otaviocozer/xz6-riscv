@@ -1,0 +1,37 @@
+const riscv = @import("riscv.zig");
+const defs = @import("defs.zig");
+
+var started: bool = false;
+
+// start() jumps here in supervisor mode on all CPUs.
+export fn main() void {
+    if (defs.cpuid() == 0) {
+        defs.consoleinit();
+        defs.printfinit();
+        _ = defs.printf("\n");
+        _ = defs.printf("xz6 kernel is booting\n");
+        _ = defs.printf("\n");
+        defs.kinit(); // physical page allocator
+        defs.kvminit(); // create kernel page table
+        defs.kvminithart(); // turn on paging
+        defs.procinit(); // process table
+        defs.trapinit(); // trap vectors
+        defs.trapinithart(); // install kernel trap vector
+        defs.plicinit(); // set up interrupt controller
+        defs.plicinithart(); // ask PLIC for device interrupts
+        defs.binit(); // buffer cache
+        defs.iinit(); // inode table
+        defs.fileinit(); // file table
+        defs.virtio_disk_init(); // emulated hard disk
+        defs.userinit(); // first user process
+        @atomicStore(bool, &started, true, .seq_cst);
+    } else {
+        while (!@atomicLoad(bool, &started, .seq_cst)) {}
+        _ = defs.printf("hart %d starting\n", defs.cpuid());
+        defs.kvminithart(); // turn on paging
+        defs.trapinithart(); // install kernel trap vector
+        defs.plicinithart(); // ask PLIC for device interrupts
+    }
+
+    defs.scheduler();
+}
