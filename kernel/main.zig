@@ -1,13 +1,16 @@
 const riscv = @import("riscv.zig");
 const defs = @import("defs.zig");
+const proc = @import("proc.zig");
+const console = @import("console.zig");
+const printf = @import("printf.zig");
 
 var started: bool = false;
 
 // start() jumps here in supervisor mode on all CPUs.
 export fn main() void {
-    if (defs.cpuid() == 0) {
-        defs.consoleinit();
-        defs.printfinit();
+    if (proc.cpuid() == 0) {
+        console.consoleinit();
+        printf.printfinit();
         _ = defs.printf("\n");
         _ = defs.printf("xz6 kernel is booting\n");
         _ = defs.printf("\n");
@@ -27,7 +30,7 @@ export fn main() void {
         @atomicStore(bool, &started, true, .seq_cst);
     } else {
         while (!@atomicLoad(bool, &started, .seq_cst)) {}
-        _ = defs.printf("hart %d starting\n", defs.cpuid());
+        _ = defs.printf("hart %d starting\n", proc.cpuid());
         defs.kvminithart(); // turn on paging
         defs.trapinithart(); // install kernel trap vector
         defs.plicinithart(); // ask PLIC for device interrupts

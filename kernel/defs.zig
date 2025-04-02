@@ -1,5 +1,5 @@
-const riscv = @import("riscv.zig");
 const std = @import("std");
+const riscv = @import("riscv.zig");
 
 // Forward declarations of extern structs
 pub const buf = extern struct {};
@@ -18,6 +18,7 @@ pub const uint = c_uint;
 pub const uint64 = u64;
 pub const pagetable_t = riscv.pagetable_t;
 pub const uchar = u8;
+pub const cstring = [*:0]const u8;
 
 // bio.c
 pub extern fn binit() void;
@@ -92,7 +93,6 @@ pub extern fn panic(s: [*:0]const u8) noreturn;
 pub extern fn printfinit() void;
 
 // proc.c
-pub extern fn cpuid() c_int;
 pub extern fn exit(status: c_int) void;
 pub extern fn fork() c_int;
 pub extern fn growproc(n: c_int) c_int;
