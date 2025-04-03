@@ -3,6 +3,7 @@ const defs = @import("defs.zig");
 const proc = @import("proc.zig");
 const console = @import("console.zig");
 const printf = @import("printf.zig");
+const std = @import("std");
 
 var started: bool = false;
 
@@ -11,9 +12,9 @@ export fn main() void {
     if (proc.cpuid() == 0) {
         console.consoleinit();
         printf.printfinit();
-        _ = defs.printf("\n");
-        _ = defs.printf("xz6 kernel is booting\n");
-        _ = defs.printf("\n");
+        _ = printf.printf("\n", .{});
+        _ = printf.printf("xz6 kernel is booting\n", .{});
+        _ = printf.printf("\n", .{});
         defs.kinit(); // physical page allocator
         defs.kvminit(); // create kernel page table
         defs.kvminithart(); // turn on paging
@@ -30,7 +31,7 @@ export fn main() void {
         @atomicStore(bool, &started, true, .seq_cst);
     } else {
         while (!@atomicLoad(bool, &started, .seq_cst)) {}
-        _ = defs.printf("hart %d starting\n", proc.cpuid());
+        _ = printf.printf("hart %d starting\n", .{proc.cpuid()});
         defs.kvminithart(); // turn on paging
         defs.trapinithart(); // install kernel trap vector
         defs.plicinithart(); // ask PLIC for device interrupts

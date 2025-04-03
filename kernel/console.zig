@@ -4,8 +4,24 @@ const file = @import("file.zig");
 
 const INPUT_BUF_SIZE = 128;
 
-extern fn consoleread(c_int, u64, c_int) c_int;
+//
+// user write()s to the console go here.
+//
 extern fn consolewrite(c_int, u64, c_int) c_int;
+//
+// user read()s from the console go here.
+// copy (up to) a whole input line to dst.
+// user_dist indicates whether dst is a user
+// or kernel address.
+//
+extern fn consoleread(c_int, u64, c_int) c_int;
+
+//
+// send one character to the uart.
+// called by printf(), and to echo input characters,
+// but not from write().
+//
+pub extern fn consputc(c: c_int) void;
 extern var cons: extern struct {
     lock: spinlock.spinlock,
 

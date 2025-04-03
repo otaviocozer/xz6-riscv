@@ -25,7 +25,7 @@ struct {
 
 static char digits[] = "0123456789abcdef";
 
-static void
+void
 printint(long long xx, int base, int sign)
 {
   char buf[16];
@@ -49,7 +49,7 @@ printint(long long xx, int base, int sign)
     consputc(buf[i]);
 }
 
-static void
+ void
 printptr(uint64 x)
 {
   int i;

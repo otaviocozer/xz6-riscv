@@ -1,3 +1,4 @@
+// Mutual exclusion spin locks.
 const defs = @import("defs.zig");
 const proc = @import("proc.zig");
 
@@ -15,3 +16,10 @@ pub fn initlock(lk: *spinlock, name: defs.cstring) void {
     lk.locked = 0;
     lk.cpu = null;
 }
+
+// Acquire the lock.
+// Loops (spins) until the lock is acquired.
+pub extern fn acquire(lk: *spinlock) void;
+
+// Release the lock.
+pub extern fn release(lk: *spinlock) void;

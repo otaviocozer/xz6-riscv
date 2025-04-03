@@ -93,6 +93,7 @@ pub extern fn panic(s: [*:0]const u8) noreturn;
 pub extern fn printfinit() void;
 
 // proc.c
+pub extern fn cpuid() c_int;
 pub extern fn exit(status: c_int) void;
 pub extern fn fork() c_int;
 pub extern fn growproc(n: c_int) c_int;
