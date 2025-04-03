@@ -2,14 +2,58 @@ const std = @import("std");
 const defs = @import("defs.zig");
 const spinlock = @import("spinlock.zig");
 const console = @import("console.zig");
-// lock to avoid interleaving concurrent printf's.
-extern var pr: extern struct {
-    lock: spinlock.spinlock,
-    locking: c_int,
-};
 
-extern fn printint(xx: i64, base: c_int, sign: c_int) void;
-extern fn printptr(x: u64) void;
+var panicked: u8 = 0;
+
+// lock to avoid interleaving concurrent printf's.
+var pr: struct {
+    lock: spinlock.spinlock,
+    locking: bool,
+} = undefined;
+
+const digits = "0123456789abcdef";
+
+fn printint(xx: i64, base: u64, sign: bool) void {
+    var buf: [16]u8 = undefined;
+    var i: usize = 0;
+    var x: u64 = 0;
+    const new_sign = xx < 0;
+
+    if (sign and new_sign) {
+        x = @intCast(-xx);
+    } else {
+        x = @intCast(xx);
+    }
+
+    i = 0;
+    while (true) {
+        buf[i] = digits[x % base];
+        i += 1;
+        x /= base;
+
+        if (x == 0) break;
+    }
+
+    if (new_sign) {
+        buf[i] = '-';
+        i += 1;
+    }
+
+    while (true) {
+        i -= 1;
+        console.consputc(buf[i]);
+        if (i == 0) break;
+    }
+}
+fn printptr(x: u64) void {
+    console.consputc('0');
+    console.consputc('x');
+    var xi = x;
+    for (0..(@sizeOf(u64) * 2)) |_| {
+        console.consputc(digits[xi >> (@sizeOf(u64) * 8 - 4)]);
+        xi <<= 4;
+    }
+}
 
 // Print to the console.
 pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
@@ -22,10 +66,10 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
     const fields_info = args_type_info.@"struct".fields;
 
     const locking = pr.locking;
-    if (locking == 1) {
+    if (locking) {
         spinlock.acquire(&pr.lock);
     }
-    defer if (locking == 1) {
+    defer if (locking) {
         spinlock.release(&pr.lock);
     };
 
@@ -54,28 +98,30 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
             'd' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printint(@intCast(arg), 10, 1);
+                    const t = @TypeOf(arg);
+                    _ = t;
+                    printint(@intCast(arg), 10, true);
                     arg_index += 1;
                 }
             },
             'u' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printint(@intCast(arg), 10, 0);
+                    printint(@intCast(arg), 10, false);
                     arg_index += 1;
                 }
             },
             'x' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printint(@intCast(arg), 16, 0);
+                    printint(@intCast(arg), 16, false);
                     arg_index += 1;
                 }
             },
             'p' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printptr(@intCast(arg));
+                    printptr(@intFromPtr(arg));
                     arg_index += 1;
                 }
             },
@@ -157,7 +203,15 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
     return 0;
 }
 
+fn panic(s: defs.cstring) void {
+    pr.locking = 0;
+    printf("panic: ", .{});
+    printf("%s\n", .{s});
+    @atomicStore(u8, &panicked, 1, .seq_cst); // freeze uart output from other CPUs
+    while (true) {}
+}
+
 pub fn printfinit() void {
     spinlock.initlock(&pr.lock, "pr");
-    pr.locking = 1;
+    pr.locking = true;
 }
