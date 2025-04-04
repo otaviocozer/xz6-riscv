@@ -1,9 +1,10 @@
+const std = @import("std");
 const riscv = @import("riscv.zig");
 const defs = @import("defs.zig");
 const proc = @import("proc.zig");
 const console = @import("console.zig");
 const printf = @import("printf.zig");
-const std = @import("std");
+const kalloc = @import("kalloc.zig");
 
 var started: bool = false;
 
@@ -15,7 +16,7 @@ export fn main() void {
         _ = printf.printf("\n", .{});
         _ = printf.printf("xz6 kernel is booting\n", .{});
         _ = printf.printf("\n", .{});
-        defs.kinit(); // physical page allocator
+        kalloc.kinit(); // physical page allocator
         defs.kvminit(); // create kernel page table
         defs.kvminithart(); // turn on paging
         defs.procinit(); // process table

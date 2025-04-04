@@ -320,7 +320,7 @@ pub const pagetable_t = [*]u64; // 512 PTEs
 pub const PGSIZE: u64 = 4096; // bytes per page
 pub const PGSHIFT: u64 = 12; // bits of offset within a page
 
-pub inline fn PGROUNDUP(sz: u64) u64 {
+pub inline fn PGROUNDUP(sz: usize) usize {
     return (sz + PGSIZE - 1) & ~(PGSIZE - 1);
 }
 
