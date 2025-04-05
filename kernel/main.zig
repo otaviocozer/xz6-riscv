@@ -5,6 +5,7 @@ const proc = @import("proc.zig");
 const console = @import("console.zig");
 const printf = @import("printf.zig");
 const kalloc = @import("kalloc.zig");
+const vm = @import("vm.zig");
 
 var started: bool = false;
 
@@ -17,7 +18,7 @@ export fn main() void {
         _ = printf.printf("xz6 kernel is booting\n", .{});
         _ = printf.printf("\n", .{});
         kalloc.kinit(); // physical page allocator
-        defs.kvminit(); // create kernel page table
+        vm.kvminit(); // create kernel page table
         defs.kvminithart(); // turn on paging
         defs.procinit(); // process table
         defs.trapinit(); // trap vectors
