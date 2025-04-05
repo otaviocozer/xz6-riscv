@@ -207,10 +207,10 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
     return 0;
 }
 
-fn panic(s: defs.cstring) void {
-    pr.locking = 0;
-    printf("panic: ", .{});
-    printf("%s\n", .{s});
+pub fn panic(s: defs.cstring) void {
+    pr.locking = true;
+    _ = printf("panic: ", .{});
+    _ = printf("%s\n", .{s});
     @atomicStore(u8, &panicked, 1, .seq_cst); // freeze uart output from other CPUs
     while (true) {}
 }
