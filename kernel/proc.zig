@@ -29,6 +29,11 @@ pub const cpu = struct {
     intena: c_int,
 };
 
+// Allocate a page for each process's kernel stack.
+// Map it high in memory, followed by an invalid
+// guard page.
+pub extern fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void;
+
 // Must be called with interrupts disabled,
 // to prevent race with process being moved
 // to a different CPU.

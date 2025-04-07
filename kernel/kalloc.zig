@@ -61,7 +61,7 @@ fn kfree(pa: *anyopaque) void {
 // Allocate one 4096-byte page of physical memory.
 // Returns a pointer that the kernel can use.
 // Returns 0 if the memory cannot be allocated.
-fn kalloc() *anyopaque {
+pub fn kalloc() *anyopaque {
     var r: ?*run = undefined;
 
     spinlock.acquire(&kmem.lock);
