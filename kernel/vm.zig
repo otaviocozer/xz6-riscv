@@ -10,7 +10,6 @@ var etext = @extern([*]u8, .{ .name = "etext" }); // kernel.ld sets this to end 
 
 var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 
-// extern fn kvmmake() riscv.pagetable_t;
 // Make a direct-map page table for the kernel.
 fn kvmmake() riscv.pagetable_t {
     var kpgtbl: riscv.pagetable_t = undefined;
@@ -57,7 +56,105 @@ pub fn kvminit() void {
     kernel_pagetable = kvmmake();
 }
 
+// Switch h/w page table register to the kernel's page table,
+// and enable paging.
+pub fn kvminithart() void {
+    // wait for any previous writes to the page table memory to finish.
+    riscv.sfence_vma();
+
+    riscv.w_satp(riscv.MAKE_SATP(kernel_pagetable));
+
+    // flush stale entries from the TLB.
+    riscv.sfence_vma();
+}
+
+// Return the address of the PTE in page table pagetable
+// that corresponds to virtual address va.  If alloc!=0,
+// create any required page-table pages.
+//
+// The risc-v Sv39 scheme has three levels of page-table
+// pages. A page-table page contains 512 64-bit PTEs.
+// A 64-bit virtual address is split into five fields:
+//   39..63 -- must be zero.
+//   30..38 -- 9 bits of level-2 index.
+//   21..29 -- 9 bits of level-1 index.
+//   12..20 -- 9 bits of level-0 index.
+//    0..11 -- 12 bits of byte offset within the page.
+extern fn walk(pagetable: riscv.pagetable_t, va: u64, alloc: c_int) *riscv.pte_t;
+
+// Look up a virtual address, return the physical address,
+// or 0 if not mapped.
+// Can only be used to look up user pages.
+extern fn walkaddr(pagetable: riscv.pagetable_t, va: u64) void;
+
 // add a mapping to the kernel page table.
 // only used when booting.
 // does not flush TLB or enable paging.
 extern fn kvmmap(kpgtbl: riscv.pagetable_t, va: u64, pa: u64, sz: u64, perm: c_int) void;
+
+// Create PTEs for virtual addresses starting at va that refer to
+// physical addresses starting at pa.
+// va and size MUST be page-aligned.
+// Returns 0 on success, -1 if walk() couldn't
+// allocate a needed page-table page.
+extern fn mappages(pagetable: riscv.pagetable_t, va: u64, size: u64, pa: u64, perm: c_int) c_int;
+
+// Remove npages of mappings starting from va. va must be
+// page-aligned. The mappings must exist.
+// Optionally free the physical memory.
+extern fn uvmunmap(pagetable: riscv.pagetable_t, va: u64, npages: u64, do_free: c_int) void;
+
+// create an empty user page table.
+// returns 0 if out of memory.
+extern fn uvmcreate() riscv.pagetable_t;
+
+// Load the user initcode into address 0 of pagetable,
+// for the very first process.
+// sz must be less than a page.
+extern fn uvmfirst(pagetable: riscv.pagetable_t, src: [*]u8, sz: c_uint) void;
+
+// Allocate PTEs and physical memory to grow process from oldsz to
+// newsz, which need not be page aligned.  Returns new size or 0 on error.
+extern fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) u64;
+
+// Deallocate user pages to bring the process size from oldsz to
+// newsz.  oldsz and newsz need not be page-aligned, nor does newsz
+// need to be less than oldsz.  oldsz can be larger than the actual
+// process size.  Returns the new process size.
+extern fn uvmdealloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64) u64;
+
+// Recursively free page-table pages.
+// All leaf mappings must already have been removed.
+extern fn freewalk(pagetable: riscv.pagetable_t) void;
+
+// Free user memory pages,
+// then free page-table pages.
+extern fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void;
+
+// Given a parent process's page table, copy
+// its memory into a child's page table.
+// Copies both the page table and the
+// physical memory.
+// returns 0 on success, -1 on failure.
+// frees any allocated pages on failure.
+extern fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int;
+
+// mark a PTE invalid for user access.
+// used by exec for the user stack guard page.
+extern fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void;
+
+// Copy from kernel to user.
+// Copy len bytes from src to virtual address dstva in a given page table.
+// Return 0 on success, -1 on error.
+extern fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int;
+
+// Copy from user to kernel.
+// Copy len bytes to dst from virtual address srcva in a given page table.
+// Return 0 on success, -1 on error.
+extern fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_int;
+
+// Copy a null-terminated string from user to kernel.
+// Copy bytes to dst from virtual address srcva in a given page table,
+// until a '\0', or max.
+// Return 0 on success, -1 on error.
+extern fn copyinstr(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, max: u64) c_int;

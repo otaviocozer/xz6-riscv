@@ -19,8 +19,9 @@ export fn main() void {
         _ = printf.printf("\n", .{});
         kalloc.kinit(); // physical page allocator
         vm.kvminit(); // create kernel page table
-        defs.kvminithart(); // turn on paging
-        defs.procinit(); // process table
+        vm.kvminithart(); // turn on paging
+        // defs.procinit(); // process table
+        proc.procinit(); // process table
         defs.trapinit(); // trap vectors
         defs.trapinithart(); // install kernel trap vector
         defs.plicinit(); // set up interrupt controller

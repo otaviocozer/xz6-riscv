@@ -19,6 +19,9 @@ pub const uint64 = u64;
 pub const pagetable_t = riscv.pagetable_t;
 pub const uchar = u8;
 pub const cstring = [*:0]const u8;
+pub fn ncstring(n: comptime_int) type {
+    return [n:0]u8;
+}
 
 // bio.c
 pub extern fn binit() void;
