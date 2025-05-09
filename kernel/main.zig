@@ -6,6 +6,7 @@ const console = @import("console.zig");
 const printf = @import("printf.zig");
 const kalloc = @import("kalloc.zig");
 const vm = @import("vm.zig");
+const trap = @import("trap.zig");
 
 var started: bool = false;
 
@@ -20,10 +21,9 @@ export fn main() void {
         kalloc.kinit(); // physical page allocator
         vm.kvminit(); // create kernel page table
         vm.kvminithart(); // turn on paging
-        // defs.procinit(); // process table
         proc.procinit(); // process table
-        defs.trapinit(); // trap vectors
-        defs.trapinithart(); // install kernel trap vector
+        trap.trapinit(); // trap vectors
+        trap.trapinithart(); // install kernel trap vector
         defs.plicinit(); // set up interrupt controller
         defs.plicinithart(); // ask PLIC for device interrupts
         defs.binit(); // buffer cache
