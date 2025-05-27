@@ -7,6 +7,7 @@ const printf = @import("printf.zig");
 const kalloc = @import("kalloc.zig");
 const vm = @import("vm.zig");
 const trap = @import("trap.zig");
+const plic = @import("plic.zig");
 
 var started: bool = false;
 
@@ -24,8 +25,8 @@ export fn main() void {
         proc.procinit(); // process table
         trap.trapinit(); // trap vectors
         trap.trapinithart(); // install kernel trap vector
-        defs.plicinit(); // set up interrupt controller
-        defs.plicinithart(); // ask PLIC for device interrupts
+        plic.plicinit(); // set up interrupt controller
+        plic.plicinithart(); // ask PLIC for device interrupts
         defs.binit(); // buffer cache
         defs.iinit(); // inode table
         defs.fileinit(); // file table
