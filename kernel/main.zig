@@ -8,6 +8,8 @@ const kalloc = @import("kalloc.zig");
 const vm = @import("vm.zig");
 const trap = @import("trap.zig");
 const plic = @import("plic.zig");
+const bio = @import("bio.zig");
+const fs = @import("fs.zig");
 
 var started: bool = false;
 
@@ -27,7 +29,8 @@ export fn main() void {
         trap.trapinithart(); // install kernel trap vector
         plic.plicinit(); // set up interrupt controller
         plic.plicinithart(); // ask PLIC for device interrupts
-        defs.binit(); // buffer cache
+        // defs.binit(); // buffer cache
+        bio.binit(); // buffer cache
         defs.iinit(); // inode table
         defs.fileinit(); // file table
         defs.virtio_disk_init(); // emulated hard disk

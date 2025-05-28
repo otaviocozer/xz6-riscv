@@ -23,3 +23,14 @@ pub extern fn acquire(lk: *spinlock) void;
 
 // Release the lock.
 pub extern fn release(lk: *spinlock) void;
+
+// Check whether this cpu is holding the lock.
+// Interrupts must be off.
+pub extern fn holding(lk: *spinlock) c_int;
+
+// push_off/pop_off are like intr_off()/intr_on() except that they are matched:
+// it takes two pop_off()s to undo two push_off()s.  Also, if interrupts
+// are initially off, then push_off, pop_off leaves them off.
+pub extern fn push_off() void;
+
+pub extern fn pop_off() void;

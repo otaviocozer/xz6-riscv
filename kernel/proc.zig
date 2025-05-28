@@ -151,3 +151,135 @@ pub fn cpuid() u64 {
     const id = riscv.r_tp();
     return id;
 }
+
+// Return this CPU's cpu struct.
+// Interrupts must be disabled.
+pub fn mycpu() *cpu {
+    const id = cpuid();
+    const c = &cpus[id];
+    return c;
+}
+
+// Return the current struct proc *, or zero if none.
+pub fn myproc() *proc {
+    spinlock.push_off();
+    const c = mycpu();
+    const p = c.proc;
+    spinlock.pop_off();
+    return p;
+}
+
+pub fn allocpid() c_int {
+    spinlock.acquire(&pid_lock);
+    const pid = nextpid;
+    nextpid = nextpid + 1;
+    spinlock.release(&pid_lock);
+
+    return pid;
+}
+
+// Look in the process table for an UNUSED proc.
+// If found, initialize state required to run in the kernel,
+// and return with p->lock held.
+// If there are no free procs, or a memory allocation fails, return 0.
+extern fn allocproc() *proc;
+
+// free a proc structure and the data hanging from it,
+// including user pages.
+// p->lock must be held.
+extern fn freeproc(p: *proc) void;
+
+// Create a user page table for a given process, with no user memory,
+// but with trampoline and trapframe pages.
+extern fn proc_pagetable(p: *proc) riscv.pagetable_t;
+
+// Free a process's page table, and free the
+// physical memory it refers to.
+extern fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void;
+
+// a user program that calls exec("/init")
+// assembled from ../user/initcode.S
+// od -t xC ../user/initcode
+const initcode = [_]u8{ 0x17, 0x05, 0x00, 0x00, 0x13, 0x05, 0x45, 0x02, 0x97, 0x05, 0x00, 0x00, 0x93, 0x85, 0x35, 0x02, 0x93, 0x08, 0x70, 0x00, 0x73, 0x00, 0x00, 0x00, 0x93, 0x08, 0x20, 0x00, 0x73, 0x00, 0x00, 0x00, 0xef, 0xf0, 0x9f, 0xff, 0x2f, 0x69, 0x6e, 0x69, 0x74, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+
+// Set up first user process.
+extern fn userinit() void;
+
+// Grow or shrink user memory by n bytes.
+// Return 0 on success, -1 on failure.
+extern fn growproc(n: c_int) c_int;
+
+// Create a new process, copying the parent.
+// Sets up child kernel stack to return as if from fork() system call.
+extern fn fork() c_int;
+
+// Pass p's abandoned children to init.
+// Caller must hold wait_lock.
+extern fn reparent(p: *proc) void;
+
+// Exit the current process.  Does not return.
+// An exited process remains in the zombie state
+// until its parent calls wait().
+
+extern fn exit(status: c_int) void;
+
+// Wait for a child process to exit and return its pid.
+// Return -1 if this process has no children.
+extern fn wait(addr: u64) c_int;
+
+// Per-CPU process scheduler.
+// Each CPU calls scheduler() after setting itself up.
+// Scheduler never returns.  It loops, doing:
+//  - choose a process to run.
+//  - swtch to start running that process.
+//  - eventually that process transfers control
+//    via swtch back to the scheduler.
+extern fn scheduler() void;
+
+// Switch to scheduler.  Must hold only p->lock
+// and have changed proc->state. Saves and restores
+// intena because intena is a property of this
+// kernel thread, not this CPU. It should
+// be proc->intena and proc->noff, but that would
+// break in the few places where a lock is held but
+// there's no process.
+extern fn sched() void;
+
+// Give up the CPU for one scheduling round.
+extern fn yield() void;
+
+// A fork child's very first scheduling by scheduler()
+// will swtch to forkret.
+extern fn forkret() void;
+
+// Atomically release lock and sleep on chan.
+// Reacquires lock when awakened.
+extern fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void;
+
+// Wake up all processes sleeping on chan.
+// Must be called without any p->lock.
+extern fn wakeup(chan: *anyopaque) void;
+
+// Kill the process with the given pid.
+// The victim won't exit until it tries to return
+// to user space (see usertrap() in trap.c).
+extern fn kill(pid: c_int) c_int;
+
+extern fn setkilled(p: *proc) void;
+
+extern fn killed(p: *proc) c_int;
+
+// Copy to either a user address, or kernel address,
+// depending on usr_dst.
+// Returns 0 on success, -1 on error.
+extern fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int;
+
+// Copy from either a user address, or kernel address,
+// depending on usr_src.
+// Returns 0 on success, -1 on error.
+extern fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int;
+
+// Print a process listing to console.  For debugging.
+// Runs when user types ^P on console.
+// No lock to avoid wedging a stuck machine further.
+extern fn procdump() void;

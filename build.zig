@@ -338,20 +338,28 @@ pub fn build(b: *std.Build) void {
     });
     b.getInstallStep().dependOn(&install_mkfs.step);
 
-    const mkfs_step = b.addSystemCommand(&[_][]const u8{
-        "mkfs/mkfs",       "fs.img",      "README",
-        "user/_cat",       "user/_echo",  "user/_forktest",
-        "user/_grep",      "user/_init",  "user/_kill",
-        "user/_ln",        "user/_ls",    "user/_mkdir",
-        "user/_rm",        "user/_sh",    "user/_stressfs",
-        "user/_usertests", "user/_grind", "user/_wc",
-        "user/_zombie",
-    });
+    const fs_img_path = "fs.img";
+    const fs_img_exists = blk: {
+        std.fs.cwd().access(fs_img_path, .{}) catch break :blk false;
+        break :blk true;
+    };
 
-    for (b.getInstallStep().dependencies.items) |dependencie| {
-        mkfs_step.step.dependOn(dependencie);
+    if (!fs_img_exists) {
+        const mkfs_step = b.addSystemCommand(&[_][]const u8{
+            "mkfs/mkfs",       "fs.img",      "README",
+            "user/_cat",       "user/_echo",  "user/_forktest",
+            "user/_grep",      "user/_init",  "user/_kill",
+            "user/_ln",        "user/_ls",    "user/_mkdir",
+            "user/_rm",        "user/_sh",    "user/_stressfs",
+            "user/_usertests", "user/_grind", "user/_wc",
+            "user/_zombie",
+        });
+
+        for (b.getInstallStep().dependencies.items) |dependencie| {
+            mkfs_step.step.dependOn(dependencie);
+        }
+        b.getInstallStep().dependOn(&mkfs_step.step);
     }
-    b.getInstallStep().dependOn(&mkfs_step.step);
 
     const qemu_step = b.addSystemCommand(&[_][]const u8{
         "qemu-system-riscv64",
