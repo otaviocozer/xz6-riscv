@@ -32,6 +32,7 @@ export fn main() void {
         // defs.binit(); // buffer cache
         bio.binit(); // buffer cache
         defs.iinit(); // inode table
+        fs.iinit(); // inode table
         defs.fileinit(); // file table
         defs.virtio_disk_init(); // emulated hard disk
         defs.userinit(); // first user process

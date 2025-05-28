@@ -2,7 +2,7 @@ const spinlock = @import("spinlock.zig");
 
 const PIPESIZE = 512;
 
-pub const pipe = struct {
+pub const pipe = extern struct {
     lock: spinlock.spinlock,
     data: [PIPESIZE]u8, // char array becomes u8 array in Zig
     nread: u32, // number of bytes read

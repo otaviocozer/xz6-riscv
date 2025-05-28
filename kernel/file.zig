@@ -4,7 +4,7 @@ const fs = @import("fs.zig");
 const spinlock = @import("spinlock.zig");
 const pipe = @import("pipe.zig");
 
-pub const file = struct {
+pub const file = extern struct {
     type: enum(u8) { FD_NONE, FD_PIPE, FD_INODE, FD_DEVICE },
     ref: c_int, // reference count
     readable: u8,
@@ -28,7 +28,7 @@ inline fn mkdev(m: u32, n: u32) u32 {
 }
 
 // in-memory copy of an inode
-pub const inode = struct {
+pub const inode = extern struct {
     dev: u32, // Device number
     inum: u32, // Inode number
     ref: i32, // Reference count
