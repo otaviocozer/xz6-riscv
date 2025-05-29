@@ -11,6 +11,7 @@ const plic = @import("plic.zig");
 const bio = @import("bio.zig");
 const fs = @import("fs.zig");
 const file = @import("file.zig");
+const virtio_disk = @import("virtio_disk.zig");
 
 var started: bool = false;
 
@@ -30,12 +31,10 @@ export fn main() void {
         trap.trapinithart(); // install kernel trap vector
         plic.plicinit(); // set up interrupt controller
         plic.plicinithart(); // ask PLIC for device interrupts
-        // defs.binit(); // buffer cache
         bio.binit(); // buffer cache
-        defs.iinit(); // inode table
         fs.iinit(); // inode table
         file.fileinit(); // file table
-        defs.virtio_disk_init(); // emulated hard disk
+        virtio_disk.virtio_disk_init(); // emulated hard disk
         defs.userinit(); // first user process
         @atomicStore(bool, &started, true, .seq_cst);
     } else {
