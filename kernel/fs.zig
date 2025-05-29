@@ -2,6 +2,7 @@
 // Both the kernel and user programs use this header file.
 
 const spinlock = @import("spinlock.zig");
+const sleeplock = @import("sleeplock.zig");
 const param = @import("param.zig");
 const file = @import("file.zig");
 const stat = @import("stat.zig");
@@ -179,7 +180,12 @@ extern var itable: extern struct {
     inode: [param.NINODE]file.inode,
 };
 
-pub extern fn iinit() void;
+pub fn iinit() void {
+    spinlock.initlock(&itable.lock, "itable");
+    for (&itable.inode) |*inode| {
+        sleeplock.initsleeplock(&inode.lock, "inode");
+    }
+}
 
 extern fn iget(dev: c_uint, inum: c_uint) *file.inode;
 

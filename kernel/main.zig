@@ -10,6 +10,7 @@ const trap = @import("trap.zig");
 const plic = @import("plic.zig");
 const bio = @import("bio.zig");
 const fs = @import("fs.zig");
+const file = @import("file.zig");
 
 var started: bool = false;
 
@@ -33,7 +34,7 @@ export fn main() void {
         bio.binit(); // buffer cache
         defs.iinit(); // inode table
         fs.iinit(); // inode table
-        defs.fileinit(); // file table
+        file.fileinit(); // file table
         defs.virtio_disk_init(); // emulated hard disk
         defs.userinit(); // first user process
         @atomicStore(bool, &started, true, .seq_cst);
