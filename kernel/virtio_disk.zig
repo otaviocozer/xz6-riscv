@@ -14,9 +14,15 @@ const sleeplock = @import("sleeplock.zig");
 const fs = @import("fs.zig");
 const virtio = @import("virtio.zig");
 const buf = @import("buf.zig");
+const printf = @import("printf.zig");
+const kalloc = @import("kalloc.zig");
 
 // the address of virtio mmio register r.
 pub inline fn R(r: u32) *volatile u32 {
+    return @ptrFromInt(memlayout.VIRTIO0 + r);
+}
+
+pub inline fn R64(r: u32) *volatile u64 {
     return @ptrFromInt(memlayout.VIRTIO0 + r);
 }
 
@@ -53,12 +59,136 @@ extern var disk: extern struct {
 
     // disk command headers.
     // one-for-one with descriptors, for convenience.
-    ops: [param.NUM]virtio.virtio_blk_req,
+    ops: [virtio.NUM]virtio.virtio_blk_req,
 
     vdisk_lock: spinlock.spinlock,
 };
 
-pub extern fn virtio_disk_init() void;
+pub fn virtio_disk_init() void {
+    var status: u32 = 0;
+
+    spinlock.initlock(&disk.vdisk_lock, "virtio_disk");
+
+    if (R(virtio.VIRTIO_MMIO_MAGIC_VALUE).* != 0x74726976 or
+        R(virtio.VIRTIO_MMIO_VERSION).* != 2 or
+        R(virtio.VIRTIO_MMIO_DEVICE_ID).* != 2 or
+        R(virtio.VIRTIO_MMIO_VENDOR_ID).* != 0x554d4551)
+    {
+        printf.panic("could not find virtio disk");
+    }
+
+    // reset device
+    R(virtio.VIRTIO_MMIO_STATUS).* = status;
+
+    // set ACKNOWLEDGE status bit
+    status |= virtio.VIRTIO_CONFIG_S_ACKNOWLEDGE;
+    R(virtio.VIRTIO_MMIO_STATUS).* = status;
+
+    // set DRIVER status bit
+    status |= virtio.VIRTIO_CONFIG_S_DRIVER;
+    R(virtio.VIRTIO_MMIO_STATUS).* = status;
+
+    //TODO: MAYBE SWITCH BACK FEATURES TO U64
+    // negotiate features
+    var features: u32 = R(virtio.VIRTIO_MMIO_DEVICE_FEATURES).*;
+    const one: u32 = 1;
+    features &= ~(one << virtio.VIRTIO_BLK_F_RO);
+    features &= ~(one << virtio.VIRTIO_BLK_F_SCSI);
+    features &= ~(one << virtio.VIRTIO_BLK_F_CONFIG_WCE);
+    features &= ~(one << virtio.VIRTIO_BLK_F_MQ);
+    features &= ~(one << virtio.VIRTIO_F_ANY_LAYOUT);
+    features &= ~(one << virtio.VIRTIO_RING_F_EVENT_IDX);
+    features &= ~(one << virtio.VIRTIO_RING_F_INDIRECT_DESC);
+    R(virtio.VIRTIO_MMIO_DRIVER_FEATURES).* = features;
+
+    // tell device that feature negotiation is complete.
+    status |= virtio.VIRTIO_CONFIG_S_FEATURES_OK;
+    R(virtio.VIRTIO_MMIO_STATUS).* = status;
+
+    // re-read status to ensure FEATURES_OK is set.
+    status = R(virtio.VIRTIO_MMIO_STATUS).*;
+    if ((status & virtio.VIRTIO_CONFIG_S_FEATURES_OK) != 0) {
+        printf.panic("virtio disk FEATURES_OK unset");
+    }
+
+    // initialize queue 0.
+    R(virtio.VIRTIO_MMIO_QUEUE_SEL).* = 0;
+
+    // ensure queue 0 is not in use.
+    if (R(virtio.VIRTIO_MMIO_QUEUE_READY).* != 0) {
+        printf.panic("virtio disk should not be ready");
+    }
+
+    //TODO: MAYBE SWITCH BACK MAX TO U64
+    // check maximum queue size.
+    const max = R(virtio.VIRTIO_MMIO_QUEUE_NUM_MAX).*;
+    if (max == 0) {
+        printf.panic("virtio disk has no queue 0");
+    }
+    if (max < virtio.NUM) {
+        printf.panic("virtio disk max queue too short");
+    }
+
+    // allocate and zero queue memory.
+    const desc_ptr = kalloc.kalloc() orelse {
+        printf.panic("virtio disk kalloc desc");
+        return;
+    };
+    const avail_ptr = kalloc.kalloc() orelse {
+        printf.panic("virtio disk kalloc avail");
+        return;
+    };
+    const used_ptr = kalloc.kalloc() orelse {
+        printf.panic("virtio disk kalloc used");
+        return;
+    };
+
+    // Cast to appropriate types
+    disk.desc = @ptrCast(@alignCast(desc_ptr));
+    disk.avail = @ptrCast(@alignCast(avail_ptr));
+    disk.used = @ptrCast(@alignCast(used_ptr));
+
+    // Zero the memory
+    const desc_bytes: [*]u8 = @ptrCast(disk.desc.?);
+    const avail_bytes: [*]u8 = @ptrCast(disk.avail.?);
+    const used_bytes: [*]u8 = @ptrCast(disk.used.?);
+
+    @memset(desc_bytes[0..riscv.PGSIZE], 0);
+    @memset(avail_bytes[0..riscv.PGSIZE], 0);
+    @memset(used_bytes[0..riscv.PGSIZE], 0);
+
+    // set queue size.
+    R(virtio.VIRTIO_MMIO_QUEUE_NUM).* = virtio.NUM;
+
+    // write physical addresses.
+    var addr: u32 = 0;
+    const _32: u32 = 0;
+    R(virtio.VIRTIO_MMIO_QUEUE_DESC_LOW).* = @intCast(@intFromPtr(disk.desc));
+    addr = @intCast(@intFromPtr(disk.desc));
+    R(virtio.VIRTIO_MMIO_QUEUE_DESC_HIGH).* = (addr >> _32);
+
+    R(virtio.VIRTIO_MMIO_DRIVER_DESC_LOW).* = @intCast(@intFromPtr(disk.avail));
+    addr = @intCast(@intFromPtr(disk.avail));
+    R(virtio.VIRTIO_MMIO_DRIVER_DESC_HIGH).* = (addr >> _32);
+
+    R(virtio.VIRTIO_MMIO_DEVICE_DESC_LOW).* = @intCast(@intFromPtr(disk.used));
+    addr = @intCast(@intFromPtr(disk.used));
+    R(virtio.VIRTIO_MMIO_DEVICE_DESC_HIGH).* = (addr >> _32);
+
+    // queue is ready.
+    R(virtio.VIRTIO_MMIO_QUEUE_READY).* = 0x1;
+
+    // all NUM descriptors start out unused.
+    for (&disk.free) |*free| {
+        free.* = 1;
+    }
+
+    // tell device we're completely ready.
+    status |= virtio.VIRTIO_CONFIG_S_DRIVER_OK;
+    R(virtio.VIRTIO_MMIO_STATUS).* = status;
+
+    // plic.c and trap.c arrange for interrupts from VIRTIO0_IRQ.
+}
 
 // find a free descriptor, mark it non-free, return its index.
 extern fn alloc_desc() c_int;
