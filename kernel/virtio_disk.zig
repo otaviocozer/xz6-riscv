@@ -18,11 +18,7 @@ const printf = @import("printf.zig");
 const kalloc = @import("kalloc.zig");
 
 // the address of virtio mmio register r.
-pub inline fn R(r: u32) *volatile u32 {
-    return @ptrFromInt(memlayout.VIRTIO0 + r);
-}
-
-pub inline fn R64(r: u32) *volatile u64 {
+pub inline fn R(r: u64) *volatile u32 {
     return @ptrFromInt(memlayout.VIRTIO0 + r);
 }
 
@@ -107,7 +103,7 @@ pub fn virtio_disk_init() void {
 
     // re-read status to ensure FEATURES_OK is set.
     status = R(virtio.VIRTIO_MMIO_STATUS).*;
-    if ((status & virtio.VIRTIO_CONFIG_S_FEATURES_OK) != 0) {
+    if ((status & virtio.VIRTIO_CONFIG_S_FEATURES_OK) == 0) {
         printf.panic("virtio disk FEATURES_OK unset");
     }
 
@@ -161,19 +157,19 @@ pub fn virtio_disk_init() void {
     R(virtio.VIRTIO_MMIO_QUEUE_NUM).* = virtio.NUM;
 
     // write physical addresses.
-    var addr: u32 = 0;
-    const _32: u32 = 0;
-    R(virtio.VIRTIO_MMIO_QUEUE_DESC_LOW).* = @intCast(@intFromPtr(disk.desc));
+    var addr: u64 = 0;
+
     addr = @intCast(@intFromPtr(disk.desc));
-    R(virtio.VIRTIO_MMIO_QUEUE_DESC_HIGH).* = (addr >> _32);
+    R(virtio.VIRTIO_MMIO_QUEUE_DESC_LOW).* = @truncate(addr);
+    R(virtio.VIRTIO_MMIO_QUEUE_DESC_HIGH).* = @truncate(addr >> 32);
 
-    R(virtio.VIRTIO_MMIO_DRIVER_DESC_LOW).* = @intCast(@intFromPtr(disk.avail));
     addr = @intCast(@intFromPtr(disk.avail));
-    R(virtio.VIRTIO_MMIO_DRIVER_DESC_HIGH).* = (addr >> _32);
+    R(virtio.VIRTIO_MMIO_DRIVER_DESC_LOW).* = @truncate(addr);
+    R(virtio.VIRTIO_MMIO_DRIVER_DESC_HIGH).* = @truncate(addr >> 32);
 
-    R(virtio.VIRTIO_MMIO_DEVICE_DESC_LOW).* = @intCast(@intFromPtr(disk.used));
     addr = @intCast(@intFromPtr(disk.used));
-    R(virtio.VIRTIO_MMIO_DEVICE_DESC_HIGH).* = (addr >> _32);
+    R(virtio.VIRTIO_MMIO_DEVICE_DESC_LOW).* = @truncate(addr);
+    R(virtio.VIRTIO_MMIO_DEVICE_DESC_HIGH).* = @truncate(addr >> 32);
 
     // queue is ready.
     R(virtio.VIRTIO_MMIO_QUEUE_READY).* = 0x1;
