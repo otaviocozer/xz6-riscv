@@ -298,6 +298,6 @@ extern fn skipelem(path: [*:0]u8, name: [*:0]u8) ?[*:0]u8;
 // Must be called inside a transaction since it calls iput().
 extern fn namex(path: [*:0]u8, nameiparent: c_int, name: [*:0]u8) ?*file.inode;
 
-extern fn namei(path: [*:0]u8) ?*file.inode;
+pub extern fn namei(path: [*:0]const u8) ?*file.inode;
 
 extern fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode;

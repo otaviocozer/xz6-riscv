@@ -35,7 +35,7 @@ export fn main() void {
         fs.iinit(); // inode table
         file.fileinit(); // file table
         virtio_disk.virtio_disk_init(); // emulated hard disk
-        defs.userinit(); // first user process
+        proc.userinit(); // first user process
         @atomicStore(bool, &started, true, .seq_cst);
     } else {
         while (!@atomicLoad(bool, &started, .seq_cst)) {}

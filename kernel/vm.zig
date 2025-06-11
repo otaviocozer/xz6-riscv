@@ -111,7 +111,7 @@ extern fn uvmcreate() riscv.pagetable_t;
 // Load the user initcode into address 0 of pagetable,
 // for the very first process.
 // sz must be less than a page.
-extern fn uvmfirst(pagetable: riscv.pagetable_t, src: [*]u8, sz: c_uint) void;
+pub extern fn uvmfirst(pagetable: riscv.pagetable_t, src: [*]const u8, sz: c_uint) void;
 
 // Allocate PTEs and physical memory to grow process from oldsz to
 // newsz, which need not be page aligned.  Returns new size or 0 on error.

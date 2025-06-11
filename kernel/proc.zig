@@ -4,6 +4,9 @@ const defs = @import("defs.zig");
 const param = @import("param.zig");
 const file = @import("file.zig");
 const memlayout = @import("memlayout.zig");
+const vm = @import("vm.zig");
+const string = @import("string.zig");
+const fs = @import("fs.zig");
 
 // Saved registers for kernel context switches.
 pub const context = extern struct {
@@ -32,8 +35,6 @@ pub const cpu = struct {
     noff: c_int,
     intena: c_int,
 };
-
-extern var cpus: cpu[param.NCPU];
 
 // per-process data for the trap handling code in trampoline.S.
 // sits in a page by itself just under the trampoline page in the
@@ -113,11 +114,17 @@ const proc_t = extern struct {
     name: defs.ncstring(15), // Process name (debugging)
 };
 
+extern var cpus: cpu[param.NCPU];
+
 extern var proc: [param.NPROC]proc_t;
+
+extern var initproc: *proc_t;
 
 var nextpid: c_int = 1;
 
 extern var pid_lock: spinlock.spinlock;
+
+var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 
 // helps ensure that wakeups of wait()ing
 // parents are not lost. helps obey the
@@ -182,16 +189,16 @@ pub fn allocpid() c_int {
 // If found, initialize state required to run in the kernel,
 // and return with p->lock held.
 // If there are no free procs, or a memory allocation fails, return 0.
-extern fn allocproc() *proc;
+extern fn allocproc() *proc_t;
 
 // free a proc structure and the data hanging from it,
 // including user pages.
 // p->lock must be held.
-extern fn freeproc(p: *proc) void;
+extern fn freeproc(p: *proc_t) void;
 
 // Create a user page table for a given process, with no user memory,
 // but with trampoline and trapframe pages.
-extern fn proc_pagetable(p: *proc) riscv.pagetable_t;
+extern fn proc_pagetable(p: *proc_t) riscv.pagetable_t;
 
 // Free a process's page table, and free the
 // physical memory it refers to.
@@ -203,7 +210,26 @@ extern fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void;
 const initcode = [_]u8{ 0x17, 0x05, 0x00, 0x00, 0x13, 0x05, 0x45, 0x02, 0x97, 0x05, 0x00, 0x00, 0x93, 0x85, 0x35, 0x02, 0x93, 0x08, 0x70, 0x00, 0x73, 0x00, 0x00, 0x00, 0x93, 0x08, 0x20, 0x00, 0x73, 0x00, 0x00, 0x00, 0xef, 0xf0, 0x9f, 0xff, 0x2f, 0x69, 0x6e, 0x69, 0x74, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
 // Set up first user process.
-extern fn userinit() void;
+pub fn userinit() void {
+    const p = allocproc();
+    initproc = p;
+
+    // allocate one user page and copy initcode's instructions
+    // and data into it.
+    vm.uvmfirst(p.pagetable, &initcode, @sizeOf(@TypeOf(initcode)));
+    p.sz = riscv.PGSIZE;
+
+    // prepare for the very first "return" from kernel to user.
+    p.trapframe.?.*.epc = 0; // user program counter
+    p.trapframe.?.*.sp = riscv.PGSIZE; // user stack pointer
+
+    _ = string.safestrcpy(&p.name, "initcode", p.name.len);
+    p.cwd = fs.namei("/");
+
+    p.state = .RUNNABLE;
+
+    spinlock.release(&p.lock);
+}
 
 // Grow or shrink user memory by n bytes.
 // Return 0 on success, -1 on failure.
