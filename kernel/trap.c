@@ -26,6 +26,7 @@ trapinit(void)
 void
 trapinithart(void)
 {
+  printf("%lu\n",(uint64)kernelvec);
   w_stvec((uint64)kernelvec);
 }
 

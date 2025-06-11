@@ -260,7 +260,7 @@ extern fn wait(addr: u64) c_int;
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
-extern fn scheduler() void;
+pub extern fn scheduler() void;
 
 // Switch to scheduler.  Must hold only p->lock
 // and have changed proc->state. Saves and restores

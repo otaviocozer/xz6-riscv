@@ -92,11 +92,8 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
         if (i >= fmt.len) break;
 
         const c0 = fmt[i];
-        var c1: u8 = 0;
-        var c2: u8 = 0;
-
-        if (i + 1 < fmt.len) c1 = fmt[i + 1];
-        if (i + 2 < fmt.len) c2 = fmt[i + 2];
+        const c1: u8 = if (i + 1 < fmt.len) fmt[i + 1] else 0;
+        const c2: u8 = if (i + 2 < fmt.len) fmt[i + 2] else 0;
 
         switch (c0) {
             'd' => {

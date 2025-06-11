@@ -1,6 +1,5 @@
 const std = @import("std");
 const riscv = @import("riscv.zig");
-const defs = @import("defs.zig");
 const proc = @import("proc.zig");
 const console = @import("console.zig");
 const printf = @import("printf.zig");
@@ -40,10 +39,10 @@ export fn main() void {
     } else {
         while (!@atomicLoad(bool, &started, .seq_cst)) {}
         _ = printf.printf("hart %d starting\n", .{proc.cpuid()});
-        defs.kvminithart(); // turn on paging
-        defs.trapinithart(); // install kernel trap vector
-        defs.plicinithart(); // ask PLIC for device interrupts
+        vm.kvminithart(); // turn on paging
+        trap.trapinithart(); // install kernel trap vector
+        plic.plicinithart(); // ask PLIC for device interrupts
     }
 
-    defs.scheduler();
+    proc.scheduler();
 }
