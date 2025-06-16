@@ -90,7 +90,7 @@ extern fn walkaddr(pagetable: riscv.pagetable_t, va: u64) void;
 // add a mapping to the kernel page table.
 // only used when booting.
 // does not flush TLB or enable paging.
-extern fn kvmmap(kpgtbl: riscv.pagetable_t, va: u64, pa: u64, sz: u64, perm: c_int) void;
+pub extern fn kvmmap(kpgtbl: riscv.pagetable_t, va: u64, pa: u64, sz: u64, perm: c_int) void;
 
 // Create PTEs for virtual addresses starting at va that refer to
 // physical addresses starting at pa.

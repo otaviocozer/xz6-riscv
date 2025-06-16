@@ -7,6 +7,8 @@ const memlayout = @import("memlayout.zig");
 const vm = @import("vm.zig");
 const string = @import("string.zig");
 const fs = @import("fs.zig");
+const kalloc = @import("kalloc.zig");
+const printf = @import("printf.zig");
 
 // Saved registers for kernel context switches.
 pub const context = extern struct {
@@ -137,7 +139,13 @@ extern var wait_lock: spinlock.spinlock;
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
-pub extern fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void;
+pub fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void {
+    for (0..param.NPROC) |i| {
+        const pa = kalloc.kalloc() orelse printf.panic("kalloc");
+        const va = memlayout.KSTACK(i);
+        vm.kvmmap(kpgtbl, va, @intFromPtr(pa), riscv.PGSIZE, riscv.PTE_R | riscv.PTE_W);
+    }
+}
 
 // initialize the proc table.
 pub fn procinit() void {

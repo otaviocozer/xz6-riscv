@@ -204,7 +204,7 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
     return 0;
 }
 
-pub fn panic(s: defs.cstring) void {
+pub fn panic(s: defs.cstring) noreturn {
     pr.locking = true;
     _ = printf("panic: ", .{});
     _ = printf("%s\n", .{s});
