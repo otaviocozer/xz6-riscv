@@ -29,8 +29,8 @@ pub const context = extern struct {
 };
 
 // Per-CPU state.
-pub const cpu = struct {
-    proc: *proc_t,
+pub const cpu = extern struct {
+    proc: ?*proc_t,
     context: context,
     noff: c_int,
     intena: c_int,
@@ -114,9 +114,11 @@ const proc_t = extern struct {
     name: defs.ncstring(15), // Process name (debugging)
 };
 
-extern var cpus: cpu[param.NCPU];
+extern var cpus: [param.NCPU]cpu;
+// extern var cpus: [*]cpu;
 
 extern var proc: [param.NPROC]proc_t;
+// extern var proc: [*]proc_t;
 
 extern var initproc: *proc_t;
 
@@ -260,7 +262,42 @@ extern fn wait(addr: u64) c_int;
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
-pub extern fn scheduler() void;
+pub fn scheduler() void {
+    const c = mycpu();
+
+    c.proc = null;
+
+    while (true) {
+        // The most recent process to run may have had interrupts
+        // turned off; enable them to avoid a deadlock if all
+        // processes are waiting.
+        riscv.intr_on();
+
+        var found = false;
+        for (proc[0..param.NPROC]) |*p| {
+            spinlock.acquire(&p.lock);
+            if (p.state == .RUNNABLE) {
+                // Switch to chosen process.  It is the process's job
+                // to release its lock and then reacquire it
+                // before jumping back to us.
+                p.state = .RUNNING;
+                c.proc = p;
+                swtch(&c.context, &p.context);
+
+                // Process is done running for now.
+                // It should have changed its p->state before coming back.
+                c.proc = null;
+                found = true;
+            }
+            spinlock.release(&p.lock);
+        }
+        if (!found) {
+            // nothing to run; stop running on this core until an interrupt.
+            riscv.intr_on();
+            asm volatile ("wfi");
+        }
+    }
+}
 
 // Switch to scheduler.  Must hold only p->lock
 // and have changed proc->state. Saves and restores
@@ -309,3 +346,6 @@ extern fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_
 // Runs when user types ^P on console.
 // No lock to avoid wedging a stuck machine further.
 extern fn procdump() void;
+
+// swtch.S
+extern fn swtch(*context, *context) void;
