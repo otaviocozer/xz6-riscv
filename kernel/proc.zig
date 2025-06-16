@@ -9,25 +9,26 @@ const string = @import("string.zig");
 const fs = @import("fs.zig");
 const kalloc = @import("kalloc.zig");
 const printf = @import("printf.zig");
+const std = @import("std");
 
 // Saved registers for kernel context switches.
 pub const context = extern struct {
-    ra: u64, // return address
-    sp: u64, // stack pointer
+    ra: u64 = 0, // return address
+    sp: u64 = 0, // stack pointer
 
     // callee-saved
-    s0: u64,
-    s1: u64,
-    s2: u64,
-    s3: u64,
-    s4: u64,
-    s5: u64,
-    s6: u64,
-    s7: u64,
-    s8: u64,
-    s9: u64,
-    s10: u64,
-    s11: u64,
+    s0: u64 = 0,
+    s1: u64 = 0,
+    s2: u64 = 0,
+    s3: u64 = 0,
+    s4: u64 = 0,
+    s5: u64 = 0,
+    s6: u64 = 0,
+    s7: u64 = 0,
+    s8: u64 = 0,
+    s9: u64 = 0,
+    s10: u64 = 0,
+    s11: u64 = 0,
 };
 
 // Per-CPU state.
@@ -108,7 +109,7 @@ const proc_t = extern struct {
     // these are private to the process, so p->lock need not be held.
     kstack: u64, // Virtual address of kernel stack
     sz: u64, // Size of process memory (bytes)
-    pagetable: riscv.pagetable_t, // User page table
+    pagetable: ?riscv.pagetable_t, // User page table
     trapframe: ?*trapframe, // data page for trampoline.S
     context: context, // swtch() here to run process
     ofile: [param.NOFILE]?*file.file, // Open files
@@ -199,16 +200,76 @@ pub fn allocpid() c_int {
 // If found, initialize state required to run in the kernel,
 // and return with p->lock held.
 // If there are no free procs, or a memory allocation fails, return 0.
-extern fn allocproc() *proc_t;
+// extern fn allocproc() *proc_t;
+fn allocproc() ?*proc_t {
+    const p = p: {
+        for (proc[0..param.NPROC]) |*pi| {
+            spinlock.acquire(&pi.lock);
+            if (pi.state == .UNUSED) {
+                break :p pi;
+            }
+            spinlock.release(&pi.lock);
+        }
+
+        return null;
+    };
+
+    p.pid = allocpid();
+    p.state = .USED;
+
+    // Allocate a trapframe page.
+    if (kalloc.kalloc()) |var_trapframe| {
+        p.trapframe = @alignCast(@ptrCast(var_trapframe));
+    } else {
+        freeproc(p);
+        spinlock.release(&p.lock);
+        return null;
+    }
+
+    // An empty user page table.
+    if (proc_pagetable(p)) |var_pagetable| {
+        p.pagetable = var_pagetable;
+    } else {
+        freeproc(p);
+        spinlock.release(&p.lock);
+        return null;
+    }
+
+    // Set up new context to start executing at forkret,
+    // which returns to user space.
+
+    p.context = .{};
+    p.context.ra = @intFromPtr(&forkret);
+    p.context.sp = p.kstack + riscv.PGSIZE;
+
+    return p;
+}
 
 // free a proc structure and the data hanging from it,
 // including user pages.
 // p->lock must be held.
-extern fn freeproc(p: *proc_t) void;
+fn freeproc(p: *proc_t) void {
+    if (p.trapframe) |var_trapframe| {
+        kalloc.kfree(@alignCast(@ptrCast(var_trapframe)));
+    }
+    p.trapframe = null;
+    if (p.pagetable) |var_pagetable| {
+        proc_freepagetable(var_pagetable, p.sz);
+    }
+    p.pagetable = null;
+    p.sz = 0;
+    p.pid = 0;
+    p.parent = null;
+    p.name[0] = 0;
+    p.chan = null;
+    p.killed = 0;
+    p.xstate = 0;
+    p.state = .UNUSED;
+}
 
 // Create a user page table for a given process, with no user memory,
 // but with trampoline and trapframe pages.
-extern fn proc_pagetable(p: *proc_t) riscv.pagetable_t;
+extern fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t;
 
 // Free a process's page table, and free the
 // physical memory it refers to.
@@ -221,12 +282,12 @@ const initcode = [_]u8{ 0x17, 0x05, 0x00, 0x00, 0x13, 0x05, 0x45, 0x02, 0x97, 0x
 
 // Set up first user process.
 pub fn userinit() void {
-    const p = allocproc();
+    const p = allocproc().?;
     initproc = p;
 
     // allocate one user page and copy initcode's instructions
     // and data into it.
-    vm.uvmfirst(p.pagetable, &initcode, @sizeOf(@TypeOf(initcode)));
+    vm.uvmfirst(p.pagetable.?, &initcode, @sizeOf(@TypeOf(initcode)));
     p.sz = riscv.PGSIZE;
 
     // prepare for the very first "return" from kernel to user.

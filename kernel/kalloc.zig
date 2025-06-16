@@ -36,7 +36,7 @@ fn freerange(pa_start: *anyopaque, pa_end: *anyopaque) void {
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
-fn kfree(pa: *anyopaque) void {
+pub fn kfree(pa: *anyopaque) void {
     var r: *run = undefined;
 
     if ((@intFromPtr(pa) % riscv.PGSIZE) != 0 or
