@@ -41,7 +41,8 @@ pub fn acquire(lk: *spinlock) void {
 }
 
 // Release the lock.
-pub fn release(lk: *spinlock) void {
+pub extern fn release(lk: *spinlock) void;
+pub fn release_new(lk: *spinlock) void {
     if (holding(lk) == 0) {
         printf.panic("release");
     }
@@ -66,7 +67,7 @@ pub fn release(lk: *spinlock) void {
 // Check whether this cpu is holding the lock.
 // Interrupts must be off.
 pub fn holding(lk: *spinlock) c_int {
-    const r = lk.locked == 1 and lk.cpu.? == proc.mycpu();
+    const r = lk.locked != 0 and lk.cpu == proc.mycpu();
     return if (r) 1 else 0;
 }
 
