@@ -269,7 +269,30 @@ fn freeproc(p: *proc_t) void {
 
 // Create a user page table for a given process, with no user memory,
 // but with trampoline and trapframe pages.
-extern fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t;
+// extern fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t;
+fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t {
+    // An empty page table.
+    const pagetable = vm.uvmcreate() orelse return null;
+
+    // map the trampoline code (for system call return)
+    // at the highest user virtual address.
+    // only the supervisor uses it, on the way
+    // to/from user space, so not PTE_U.
+    if (vm.mappages(pagetable, memlayout.TRAMPOLINE, riscv.PGSIZE, @intFromPtr(trampoline), riscv.PTE_R | riscv.PTE_X) < 0) {
+        vm.uvmfree(pagetable, 0);
+        return null;
+    }
+
+    // map the trapframe page just below the trampoline page, for
+    // trampoline.S.
+    if (vm.mappages(pagetable, memlayout.TRAPFRAME, riscv.PGSIZE, @intFromPtr(p.trapframe), riscv.PTE_R | riscv.PTE_W) < 0) {
+        vm.uvmunmap(pagetable, memlayout.TRAMPOLINE, 1, 0);
+        vm.uvmfree(pagetable, 0);
+        return null;
+    }
+
+    return pagetable;
+}
 
 // Free a process's page table, and free the
 // physical memory it refers to.

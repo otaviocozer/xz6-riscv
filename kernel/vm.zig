@@ -97,16 +97,16 @@ pub extern fn kvmmap(kpgtbl: riscv.pagetable_t, va: u64, pa: u64, sz: u64, perm:
 // va and size MUST be page-aligned.
 // Returns 0 on success, -1 if walk() couldn't
 // allocate a needed page-table page.
-extern fn mappages(pagetable: riscv.pagetable_t, va: u64, size: u64, pa: u64, perm: c_int) c_int;
+pub extern fn mappages(pagetable: riscv.pagetable_t, va: u64, size: u64, pa: u64, perm: c_int) c_int;
 
 // Remove npages of mappings starting from va. va must be
 // page-aligned. The mappings must exist.
 // Optionally free the physical memory.
-extern fn uvmunmap(pagetable: riscv.pagetable_t, va: u64, npages: u64, do_free: c_int) void;
+pub extern fn uvmunmap(pagetable: riscv.pagetable_t, va: u64, npages: u64, do_free: c_int) void;
 
 // create an empty user page table.
 // returns 0 if out of memory.
-extern fn uvmcreate() riscv.pagetable_t;
+pub extern fn uvmcreate() ?riscv.pagetable_t;
 
 // Load the user initcode into address 0 of pagetable,
 // for the very first process.
@@ -129,7 +129,7 @@ extern fn freewalk(pagetable: riscv.pagetable_t) void;
 
 // Free user memory pages,
 // then free page-table pages.
-extern fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void;
+pub extern fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void;
 
 // Given a parent process's page table, copy
 // its memory into a child's page table.
