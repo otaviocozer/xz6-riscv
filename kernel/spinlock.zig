@@ -41,8 +41,8 @@ pub fn acquire(lk: *spinlock) void {
 }
 
 // Release the lock.
-pub extern fn release(lk: *spinlock) void;
-pub fn release_new(lk: *spinlock) void {
+// pub extern fn release(lk: *spinlock) void;
+pub fn release(lk: *spinlock) void {
     if (holding(lk) == 0) {
         printf.panic("release");
     }

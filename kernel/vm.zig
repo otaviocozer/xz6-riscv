@@ -146,7 +146,7 @@ extern fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void;
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
-extern fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int;
+pub extern fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int;
 
 // Copy from user to kernel.
 // Copy len bytes to dst from virtual address srcva in a given page table.

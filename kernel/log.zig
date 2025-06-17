@@ -1,4 +1,3 @@
-const types = @import("types.zig");
 const riscv = @import("riscv.zig");
 const defs = @import("defs.zig");
 const param = @import("param.zig");

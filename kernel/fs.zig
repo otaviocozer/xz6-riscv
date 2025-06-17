@@ -92,7 +92,7 @@ extern var sb: superblock;
 extern fn readsb(dev: c_int, sb: *superblock) void;
 
 // Init fs
-extern fn fsinit(dev: c_int) void;
+pub extern fn fsinit(dev: c_int) void;
 
 // Zero a block.
 extern fn bzero(dev: c_int, bno: c_int) void;

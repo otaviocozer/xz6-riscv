@@ -10,6 +10,7 @@ const fs = @import("fs.zig");
 const kalloc = @import("kalloc.zig");
 const printf = @import("printf.zig");
 const log = @import("log.zig");
+const trap = @import("trap.zig");
 
 // Saved registers for kernel context switches.
 pub const context = extern struct {
@@ -450,7 +451,50 @@ fn exit(status: c_int) noreturn {
 
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
-extern fn wait(addr: u64) c_int;
+// extern fn wait(addr: u64) c_int;
+fn wait(addr: u64) c_int {
+    var havekids = false;
+    var pid: c_int = undefined;
+    const p = myproc().?;
+
+    spinlock.acquire(&wait_lock);
+
+    while (true) {
+        // Scan through table looking for exited children.
+        havekids = false;
+        for (proc[0..param.NPROC]) |*pp| {
+            if (pp.parent == p) {
+                // make sure the child isn't still in exit() or swtch().
+                spinlock.acquire(pp.lock);
+
+                havekids = true;
+                if (pp.state == .ZOMBIE) {
+                    // Found one.
+                    pid = pp.pid;
+                    if (addr != 0 and vm.copyout(p.pagetable.?, addr, @alignCast(@ptrCast(&pp.xstate)), @sizeOf(pp.xstate)) < 0) {
+                        spinlock.release(&pp.lock);
+                        spinlock.release(&wait_lock);
+                        return -1;
+                    }
+                    freeproc(pp);
+                    spinlock.release(&pp.lock);
+                    spinlock.release(&wait_lock);
+                    return pid;
+                }
+                spinlock.release(&pp.lock);
+            }
+        }
+
+        // No point waiting if we don't have any children.
+        if (!havekids or killed(p) == 1) {
+            spinlock.release(&wait_lock);
+            return -1;
+        }
+
+        // Wait for a child to exit.
+        sleep(p, &wait_lock); //DOC: wait-sleep
+    }
+}
 
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
@@ -503,46 +547,184 @@ pub fn scheduler() void {
 // be proc->intena and proc->noff, but that would
 // break in the few places where a lock is held but
 // there's no process.
-extern fn sched() void;
+// extern fn sched() void;
+fn sched() void {
+    const p = myproc().?;
+
+    if (spinlock.holding(&p.lock) == 1)
+        printf.panic("sched p->lock");
+    if (mycpu().noff != 1)
+        printf.panic("sched locks");
+    if (p.state == .RUNNING)
+        printf.panic("sched running");
+    if (riscv.intr_get())
+        printf.panic("sched interruptible");
+
+    const intena = mycpu().intena;
+    swtch(&p.context, &mycpu().context);
+    mycpu().intena = intena;
+}
 
 // Give up the CPU for one scheduling round.
-extern fn yield() void;
+// extern fn yield() void;
+fn yield() void {
+    const p = myproc().?;
+    spinlock.acquire(&p.lock);
+    p.state = .RUNNABLE;
+    sched();
+    spinlock.release(&p.lock);
+}
 
 // A fork child's very first scheduling by scheduler()
 // will swtch to forkret.
-extern fn forkret() void;
+// extern fn forkret() void;
+var first = true;
+fn forkret() void {
+
+    // Still holding p->lock from scheduler.
+    spinlock.release(&myproc().?.lock);
+
+    if (first) {
+        // File system initialization must be run in the context of a
+        // regular process (e.g., because it calls sleep), and thus cannot
+        // be run from main().
+        fs.fsinit(param.ROOTDEV);
+
+        // ensure other cores see first=0.
+        @atomicStore(bool, &first, false, .seq_cst);
+    }
+
+    trap.usertrapret();
+}
 
 // Atomically release lock and sleep on chan.
 // Reacquires lock when awakened.
-extern fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void;
+// extern fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void;
+fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void {
+    const p = myproc().?;
+
+    // Must acquire p->lock in order to
+    // change p->state and then call sched.
+    // Once we hold p->lock, we can be
+    // guaranteed that we won't miss any wakeup
+    // (wakeup locks p->lock),
+    // so it's okay to release lk.
+
+    spinlock.acquire(&p.lock); //DOC: sleeplock1
+    spinlock.release(lk);
+
+    // Go to sleep.
+    p.chan = chan;
+    p.state = .SLEEPING;
+
+    sched();
+
+    // Tidy up.
+    p.chan = 0;
+
+    // Reacquire original lock.
+    spinlock.release(&p.lock);
+    spinlock.acquire(lk);
+}
 
 // Wake up all processes sleeping on chan.
 // Must be called without any p->lock.
-extern fn wakeup(chan: *anyopaque) void;
+// extern fn wakeup(chan: *anyopaque) void;
+fn wakeup(chan: *anyopaque) void {
+    for (proc[0..param.NPROC]) |*p| {
+        if (p != myproc()) {
+            spinlock.acquire(&p.lock);
+            if (p.state == .SLEEPING and p.chan == chan) {
+                p.state = .RUNNABLE;
+            }
+            spinlock.release(&p.lock);
+        }
+    }
+}
 
 // Kill the process with the given pid.
 // The victim won't exit until it tries to return
 // to user space (see usertrap() in trap.c).
-extern fn kill(pid: c_int) c_int;
+// extern fn kill(pid: c_int) c_int;
+fn kill(pid: c_int) c_int {
+    for (proc[0..param.NPROC]) |*p| {
+        spinlock.acquire(&p.lock);
+        if (p.pid == pid) {
+            p.killed = 1;
+            if (p.state == .SLEEPING) {
+                // Wake process from sleep().
+                p.state = .RUNNABLE;
+            }
+            spinlock.release(&p.lock);
+            return 0;
+        }
+        spinlock.release(&p.lock);
+    }
+    return -1;
+}
 
-extern fn setkilled(p: *proc) void;
+// extern fn setkilled(p: *proc) void;
+fn setkilled(p: *proc) void {
+    spinlock.acquire(&p.lock);
+    p.killed = 1;
+    spinlock.release(&p.lock);
+}
 
-extern fn killed(p: *proc) c_int;
+// extern fn killed(p: *proc) c_int;
+fn killed(p: *proc) c_int {
+    spinlock.acquire(&p.lock);
+    const k = p.killed;
+    spinlock.release(&p.lock);
+    return k;
+}
 
 // Copy to either a user address, or kernel address,
 // depending on usr_dst.
 // Returns 0 on success, -1 on error.
-extern fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int;
+// extern fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int;
+fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int {
+    const p = myproc().?;
+    if (user_dst) {
+        return vm.copyout(p.pagetable, dst, src, len);
+    } else {
+        string.memmove(@ptrFromInt(dst), src, len);
+        return 0;
+    }
+}
 
 // Copy from either a user address, or kernel address,
 // depending on usr_src.
 // Returns 0 on success, -1 on error.
-extern fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int;
+// extern fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int;
+fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int {
+    const p = myproc().?;
+    if (user_src) {
+        return vm.copyin(p.pagetable, dst, src, len);
+    } else {
+        string.memmove(dst, @ptrFromInt(src), len);
+        return 0;
+    }
+}
 
 // Print a process listing to console.  For debugging.
 // Runs when user types ^P on console.
 // No lock to avoid wedging a stuck machine further.
-extern fn procdump() void;
+// extern fn procdump() void;
+fn procdump() void {
+    const states = [_][]const u8{ "unused", "used", "sleep ", "runble", "run", "zombie" };
+
+    var state: []const u8 = undefined;
+    printf.printf("\n");
+    for (proc[0..param.NPROC]) |*p| {
+        switch (p.state) {
+            .UNUSED => continue,
+            .USED, .SLEEPING, .RUNNABLE, .RUNNING, .ZOMBIE => state = states[@intFromPtr(p.state)],
+            else => state = "???",
+        }
+        printf.printf("%d %s %s", p.pid, state, p.name);
+        printf.printf("\n");
+    }
+}
 
 // swtch.S
 extern fn swtch(*context, *context) void;
