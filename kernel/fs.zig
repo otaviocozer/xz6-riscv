@@ -208,7 +208,7 @@ extern fn iupdate(ip: *file.inode) void;
 
 // Increment reference count for ip.
 // Returns ip to enable ip = idup(ip1) idiom.
-extern fn idup(ip: *file.inode) *file.inode;
+pub extern fn idup(ip: *file.inode) *file.inode;
 
 // Lock the given inode.
 // Reads the inode from disk if necessary.
@@ -224,7 +224,7 @@ extern fn iunlock(ip: *file.inode) void;
 // to it, free the inode (and its content) on disk.
 // All calls to iput() must be inside a transaction in
 // case it has to free the inode.
-extern fn iput(ip: *file.inode) void;
+pub extern fn iput(ip: *file.inode) void;
 
 // Common idiom: unlock, then put.
 extern fn iunlockput(ip: *file.inode) void;

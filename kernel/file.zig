@@ -69,10 +69,10 @@ pub fn fileinit() void {
 extern fn filealloc() ?*file;
 
 // Increment ref count for file f.
-extern fn filedup(f: *file) *file;
+pub extern fn filedup(f: *file) *file;
 
 // Close file f.  (Decrement ref count, close when reaches 0.)
-extern fn fileclose(f: *file) void;
+pub extern fn fileclose(f: *file) void;
 
 // Get metadata about file f.
 // addr is a user virtual address, pointing to a struct stat.

@@ -9,7 +9,7 @@ const string = @import("string.zig");
 const fs = @import("fs.zig");
 const kalloc = @import("kalloc.zig");
 const printf = @import("printf.zig");
-const std = @import("std");
+const log = @import("log.zig");
 
 // Saved registers for kernel context switches.
 pub const context = extern struct {
@@ -179,7 +179,7 @@ pub fn mycpu() *cpu {
 }
 
 // Return the current struct proc *, or zero if none.
-pub fn myproc() *proc {
+pub fn myproc() ?*proc_t {
     spinlock.push_off();
     const c = mycpu();
     const p = c.proc;
@@ -296,7 +296,11 @@ fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t {
 
 // Free a process's page table, and free the
 // physical memory it refers to.
-extern fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void;
+fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void {
+    vm.uvmunmap(pagetable, memlayout.TRAMPOLINE, 1, 0);
+    vm.uvmunmap(pagetable, memlayout.TRAPFRAME, 1, 0);
+    vm.uvmfree(pagetable, sz);
+}
 
 // a user program that calls exec("/init")
 // assembled from ../user/initcode.S
@@ -327,21 +331,122 @@ pub fn userinit() void {
 
 // Grow or shrink user memory by n bytes.
 // Return 0 on success, -1 on failure.
-extern fn growproc(n: c_int) c_int;
+fn growproc(n: c_int) c_int {
+    const p = myproc().?;
 
+    var sz = p.sz;
+    if (n > 0) {
+        if (vm.uvmalloc(p.pagetable, sz, sz + n, riscv.PTE_W)) |new_sz| {
+            sz = new_sz;
+        } else {
+            return -1;
+        }
+    } else if (n < 0) {
+        sz = vm.uvmdealloc(p.pagetable, sz, sz + n);
+    }
+    p.sz = sz;
+    return 0;
+}
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
-extern fn fork() c_int;
+fn fork() c_int {
+    const p = myproc().?;
+
+    // Allocate process.
+    const np = allocproc() orelse return -1;
+
+    // Copy user memory from parent to child.
+    if (vm.uvmcopy(p.pagetable, np.pagetable, p.sz) < 0) {
+        freeproc(np);
+        spinlock.release(&np.lock);
+        return -1;
+    }
+    np.sz = p.sz;
+
+    // copy saved user registers.
+    np.trapframe.?.* = p.trapframe.?.*;
+
+    // Cause fork to return 0 in the child.
+    np.trapframe.?.a0 = 0;
+
+    // increment reference counts on open file descriptors.
+    for (0..param.NOFILE) |i| {
+        if (p.ofile[i]) {
+            np.ofile[i] = file.filedup(p.ofile[i]);
+        }
+    }
+    np.cwd = fs.idup(p.cwd);
+    string.safestrcpy(np.name, p.name, p.name.len);
+
+    const pid = np.pid;
+    spinlock.release(&np.lock);
+
+    spinlock.acquire(&wait_lock);
+    np.parent = p;
+    spinlock.release(&wait_lock);
+
+    spinlock.acquire(&np.lock);
+    np.state = .RUNNABLE;
+    spinlock.release(&np.lock);
+
+    return pid;
+}
 
 // Pass p's abandoned children to init.
 // Caller must hold wait_lock.
-extern fn reparent(p: *proc) void;
+// extern fn reparent(p: *proc) void ;
+fn reparent(p: *proc) void {
+    for (proc[0..param.NPROC]) |*pp| {
+        if (pp.parent == p) {
+            pp.parent = initproc;
+            wakeup(initproc);
+        }
+    }
+}
 
 // Exit the current process.  Does not return.
 // An exited process remains in the zombie state
 // until its parent calls wait().
+// extern fn exit(status: c_int) void;
+fn exit(status: c_int) noreturn {
+    const p = myproc().?;
 
-extern fn exit(status: c_int) void;
+    if (p == initproc) {
+        printf.panic("init exiting");
+    }
+
+    // Close all open files.
+    for (0..param.NOFILE) |fd| {
+        if (p.ofile[fd]) |f| {
+            file.fileclose(f);
+            p.ofile[fd] = null;
+        }
+    }
+
+    log.begin_op();
+    fs.iput(p.cwd.?);
+    log.end_op();
+    p.cwd = null;
+
+    spinlock.acquire(&wait_lock);
+
+    // Give any children to init.
+    reparent(p);
+
+    // Parent might be sleeping in wait().
+    wakeup(p.parent);
+
+    spinlock.acquire(&p.lock);
+
+    p.xstate = status;
+    p.state = .ZOMBIE;
+
+    spinlock.release(&wait_lock);
+
+    // Jump into the scheduler, never to return.
+    sched();
+    printf.panic("zombie exit");
+}
 
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
