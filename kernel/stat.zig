@@ -1,6 +1,6 @@
-const T_DIR = 1; // Directory
-const T_FILE = 2; // File
-const T_DEVICE = 3; // Device
+pub const T_DIR = 1; // Directory
+pub const T_FILE = 2; // File
+pub const T_DEVICE = 3; // Device
 
 const stat = struct {
     dev: c_int, // File system's disk device

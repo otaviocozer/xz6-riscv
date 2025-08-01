@@ -1,5 +1,4 @@
 const riscv = @import("riscv.zig");
-const defs = @import("defs.zig");
 const param = @import("param.zig");
 const spinlock = @import("spinlock.zig");
 const sleeplock = @import("sleeplock.zig");
@@ -48,10 +47,10 @@ const log_t = extern struct {
 
 extern var log: log_t;
 
-extern fn initlog(dev: i32, sb: *fs.SuperBlock) void;
+pub extern fn initlog(dev: c_int, sb: *fs.superblock) void;
 
 // Copy committed blocks from log to their home location
-extern fn install_trans(recovering: i32) void;
+extern fn install_trans(recovering: c_int) void;
 
 // Read the log header from disk into the in-memory log header
 extern fn read_head() void;
@@ -84,4 +83,4 @@ extern fn commit() void;
 //   modify bp->data[]
 //   log_write(bp)
 //   brelse(bp)
-extern fn log_write(b: *buf.Buf) void;
+pub extern fn log_write(b: *buf.buf) void;

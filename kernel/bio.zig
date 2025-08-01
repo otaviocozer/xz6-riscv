@@ -18,6 +18,8 @@ const sleeplock = @import("sleeplock.zig");
 const fs = @import("fs.zig");
 const param = @import("param.zig");
 const buf = @import("buf.zig");
+const printf = @import("printf.zig");
+const virtio_disk = @import("virtio_disk.zig");
 
 extern var bcache: extern struct {
     lock: spinlock.spinlock,
@@ -48,18 +50,88 @@ pub fn binit() void {
 // Look through buffer cache for block on device dev.
 // If not found, allocate a buffer.
 // In either case, return locked buffer.
-extern fn bget(dev: c_uint, blockno: c_uint) *buf.buf;
+fn bget(dev: c_uint, blockno: c_uint) *buf.buf {
+    spinlock.acquire(&bcache.lock);
+
+    // Is the block already cached?
+    var b = bcache.head.next;
+    while (b != &bcache.head) : (b = b.next) {
+        if (b.dev == dev and b.blockno == blockno) {
+            b.refcnt += 1;
+            spinlock.release(&bcache.lock);
+            sleeplock.acquiresleep(&b.lock);
+            return b;
+        }
+    }
+
+    // // Not cached.
+    // // Recycle the least recently used (LRU) unused buffer.
+    b = bcache.head.prev;
+    while (b != &bcache.head) : (b = b.prev) {
+        if (b.refcnt == 0) {
+            b.dev = dev;
+            b.blockno = blockno;
+            b.valid = 0;
+            b.refcnt = 1;
+            spinlock.release(&bcache.lock);
+            sleeplock.acquiresleep(&b.lock);
+            return b;
+        }
+    }
+
+    printf.panic("bget: no buffers");
+}
 
 // Return a locked buf with the contents of the indicated block.
-extern fn bread(dev: c_uint, blockno: c_uint) *buf.buf;
+pub fn bread(dev: c_uint, blockno: c_uint) *buf.buf {
+    var b = bget(dev, blockno);
+    if (b.valid == 0) {
+        virtio_disk.virtio_disk_rw(b, 0);
+        b.valid = 1;
+    }
+    return b;
+}
 
 // Write b's contents to disk.  Must be locked.
-extern fn bwrite(b: *buf.buf) void;
+fn bwrite(b: *buf.buf) void {
+    if (!sleeplock.holdingsleep(&b.lock)) {
+        printf.panic("bwrite");
+    }
+    virtio_disk.virtio_disk_rw(b, 1);
+}
 
 // Release a locked buffer.
 // Move to the head of the most-recently-used list.
-extern fn brelse(b: *buf.buf) void;
+pub fn brelse(b: *buf.buf) void {
+    if (!sleeplock.holdingsleep(&b.lock)) {
+        printf.panic("brelse");
+    }
 
-extern fn bpin(b: *buf.buf) void;
+    sleeplock.releasesleep(&b.lock);
 
-extern fn bunpin(b: *buf.buf) void;
+    spinlock.acquire(&bcache.lock);
+    b.refcnt -= 1;
+    if (b.refcnt == 0) {
+        // no one is waiting for it.
+        b.next.prev = b.prev;
+        b.prev.next = b.next;
+        b.next = bcache.head.next;
+        b.prev = &bcache.head;
+        bcache.head.next.prev = b;
+        bcache.head.next = b;
+    }
+
+    spinlock.release(&bcache.lock);
+}
+
+fn bpin(b: *buf.buf) void {
+    spinlock.acquire(&bcache.lock);
+    b.refcnt += 1;
+    spinlock.release(&bcache.lock);
+}
+
+fn bunpin(b: *buf.buf) void {
+    spinlock.acquire(&bcache.lock);
+    b.refcnt -= 1;
+    spinlock.release(&bcache.lock);
+}

@@ -336,7 +336,11 @@ pub const PTE_U: u64 = 1 << 4; // user can access
 
 // shift a physical address to the right place for a PTE.
 pub inline fn PA2PTE(pa: anytype) u64 {
-    return ((@intFromPtr(pa)) >> 12) << 10;
+    if (@typeInfo(@TypeOf(pa)) == .pointer) {
+        return ((@intFromPtr(pa)) >> 12) << 10;
+    } else {
+        return (pa >> 12) << 10;
+    }
 }
 
 pub inline fn PTE2PA(pte: u64) u64 {
@@ -355,7 +359,8 @@ pub inline fn PXSHIFT(level: u64) u64 {
 }
 
 pub inline fn PX(level: u64, va: u64) u64 {
-    return (va >> PXSHIFT(level)) & PXMASK;
+    const shift: u6 = if (PXSHIFT(level) > 63) 0 else @truncate(PXSHIFT(level));
+    return (va >> shift) & PXMASK;
 }
 
 // one beyond the highest possible virtual address.

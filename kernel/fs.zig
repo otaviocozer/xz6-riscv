@@ -1,11 +1,19 @@
 // On-disk file system format.
 // Both the kernel and user programs use this header file.
 
+//TODO: REDO THIS FILE, LOTS OF WEIRD INT CONVERTIONS
 const spinlock = @import("spinlock.zig");
 const sleeplock = @import("sleeplock.zig");
 const param = @import("param.zig");
 const file = @import("file.zig");
 const stat = @import("stat.zig");
+const bio = @import("bio.zig");
+const string = @import("string.zig");
+const printf = @import("printf.zig");
+const log = @import("log.zig");
+const buf = @import("buf.zig");
+const proc = @import("proc.zig");
+const std = @import("std");
 
 pub const ROOTINO = 1; // root i-number
 pub const BSIZE = 1024; // block size
@@ -55,11 +63,8 @@ pub inline fn IBLOCK(i: c_uint, sb_param: superblock) c_uint {
 const BPB = (BSIZE * 8);
 
 // Block of free map containing bit for block b
-pub inline fn BBLOCK(b: c_uint, sb_param: superblock) void {
-    _ = b;
-    _ = sb_param;
-    @panic("not implemented");
-    // return ((b)/BPB + sb.bmapstart);
+pub inline fn BBLOCK(b: c_uint, sb_var: superblock) c_uint {
+    return ((b) / BPB + sb_var.bmapstart);
 }
 
 // Directory is a file containing a sequence of dirent structures.
@@ -67,7 +72,7 @@ const DIRSIZ = 14;
 
 const dirent = extern struct {
     inum: c_ushort,
-    name: [DIRSIZ]c_char,
+    name: [DIRSIZ:0]c_char,
 };
 
 // File system implementation.  Five layers:
@@ -89,22 +94,73 @@ pub inline fn min(a: anytype, b: anytype) @TypeOf(a, b) {
 extern var sb: superblock;
 
 /// Read the super block.
-extern fn readsb(dev: c_int, sb: *superblock) void;
+fn readsb(dev: c_int, sb_var: *superblock) void {
+    const bp = bio.bread(@intCast(dev), 1);
+    _ = string.memmove(@alignCast(@ptrCast(sb_var)), @alignCast(@ptrCast(&bp.data)), @sizeOf(@TypeOf(sb_var.*)));
+    bio.brelse(bp);
+}
 
 // Init fs
-pub extern fn fsinit(dev: c_int) void;
+pub fn fsinit(dev: c_int) void {
+    readsb(dev, &sb);
+    if (sb.magic != FSMAGIC) {
+        printf.panic("invalid file system");
+    }
+    log.initlog(dev, &sb);
+}
 
 // Zero a block.
-extern fn bzero(dev: c_int, bno: c_int) void;
+fn bzero(dev: c_int, bno: c_int) void {
+    const bp = bio.bread(@intCast(dev), @intCast(bno));
+    _ = string.memset(@alignCast(@ptrCast(&bp.data)), 0, BSIZE);
+    log.log_write(bp);
+    bio.brelse(bp);
+}
 
 // Blocks.
 
 // Allocate a zeroed disk block.
 // returns 0 if out of disk space.
-extern fn balloc(dev: c_uint) c_uint;
+pub fn balloc(dev: c_uint) c_uint {
+    var b: c_int = 0;
+    while (b < sb.size) : (b += BPB) {
+        const bp = bio.bread(dev, BBLOCK(@intCast(b), sb));
+
+        var bi: c_int = 0;
+        while (bi < BPB and b + bi < sb.size) : (bi += 1) {
+            var m: c_char = 1;
+            const lhs: u3 = @intCast(@mod(bi, 8));
+
+            m = m << (lhs);
+
+            const idx: usize = @intCast(@divExact(bi, 8));
+            if ((bp.data[idx] & m) == 0) { // Is block free?
+                bp.data[idx] |= m;
+                log.log_write(bp);
+                bio.brelse(bp);
+                bzero(@intCast(dev), b + bi);
+                return @intCast(b + bi);
+            }
+        }
+        bio.brelse(bp);
+    }
+    _ = printf.printf("balloc: out of blocks\n", .{});
+    return 0;
+}
 
 // Free a disk block.
-extern fn bfree(dev: c_int, b: c_uint) void;
+fn bfree(dev: c_int, b: c_uint) void {
+    const bp = bio.bread(@intCast(dev), BBLOCK(b, sb));
+    const bi = b % BPB;
+    var m: c_char = 1;
+    m = m <<| (bi % 8);
+    if ((bp.data[bi / 8] & m) == 0) {
+        printf.panic("freeing free block");
+    }
+    bp.data[bi / 8] &= ~m;
+    log.log_write(bp);
+    bio.brelse(bp);
+}
 
 // Inodes.
 //
@@ -187,19 +243,78 @@ pub fn iinit() void {
     }
 }
 
-extern fn iget(dev: c_uint, inum: c_uint) *file.inode;
-
 // Allocate an inode on device dev.
 // Mark it as allocated by  giving it type type.
 // Returns an unlocked but allocated and referenced inode,
 // or NULL if there is no free inode.
-extern fn ialloc(dev: c_uint, type: c_short) ?*file.inode;
+fn ialloc(dev: c_uint, var_type: c_short) ?*file.inode {
+    for (1..sb.ninodes) |inum| {
+        const bp = bio.bread(dev, IBLOCK(inum, sb));
+        const dinodes: [*]dinode = @ptrCast(bp.data);
+        const dip = dinodes[inum % IPB];
+        if (dip.type == 0) { // a free inode
+            string.memset(@ptrCast(&dip), 0, @sizeOf(dinode));
+            dip.type = var_type;
+            log.log_write(bp); // mark it allocated on the disk
+            bio.brelse(bp);
+            return iget(dev, inum);
+        }
+        bio.brelse(bp);
+    }
+    printf.printf("ialloc: no inodes\n");
+    return 0;
+}
 
 // Copy a modified in-memory inode to disk.
 // Must be called after every change to an ip->xxx field
 // that lives on disk.
 // Caller must hold ip->lock.
-extern fn iupdate(ip: *file.inode) void;
+fn iupdate(ip: *file.inode) void {
+    const bp = bio.bread(ip.dev, IBLOCK(ip.inum, sb));
+    const dinodes: [*]dinode = @ptrCast(bp.data[0..bp.data.len].ptr);
+    var dip = dinodes[ip.inum % IPB];
+    dip.type = ip.type;
+    dip.major = ip.major;
+    dip.minor = ip.minor;
+    dip.nlink = ip.nlink;
+    dip.size = ip.size;
+    _ = string.memmove(@ptrCast(&dip.addrs), @ptrCast(&ip.addrs), ip.addrs.len);
+    log.log_write(bp);
+    bio.brelse(bp);
+}
+
+// Find the inode with number inum on device dev
+// and return the in-memory copy. Does not lock
+// the inode and does not read it from disk.
+fn iget(dev: c_uint, inum: c_uint) *file.inode {
+    spinlock.acquire(&itable.lock);
+
+    // Is the inode already in the table?
+    var empty: ?*file.inode = null;
+    for (itable.inode[0..param.NINODE]) |*ip| {
+        if (ip.ref > 0 and ip.dev == dev and ip.inum == inum) {
+            ip.ref += 1;
+            spinlock.release(&itable.lock);
+            return ip;
+        }
+        if (empty == null and ip.ref == 0) // Remember empty slot.
+            empty = ip;
+    }
+
+    // Recycle an inode entry.
+    if (empty == null) {
+        printf.panic("iget: no inodes");
+    }
+
+    const ip = empty.?;
+    ip.dev = dev;
+    ip.inum = inum;
+    ip.ref = 1;
+    ip.valid = 0;
+    spinlock.release(&itable.lock);
+
+    return ip;
+}
 
 // Find the inode with number inum on device dev
 // and return the in-memory copy. Does not lock
@@ -208,14 +323,47 @@ extern fn iupdate(ip: *file.inode) void;
 
 // Increment reference count for ip.
 // Returns ip to enable ip = idup(ip1) idiom.
-pub extern fn idup(ip: *file.inode) *file.inode;
+pub fn idup(ip: *file.inode) *file.inode {
+    spinlock.acquire(&itable.lock);
+    ip.ref += 1;
+    spinlock.release(&itable.lock);
+    return ip;
+}
 
 // Lock the given inode.
 // Reads the inode from disk if necessary.
-extern fn ilock(ip: *file.inode) void;
+fn ilock(ip: ?*file.inode) void {
+    if (ip == null or ip.?.ref < 1) {
+        printf.panic("ilock");
+    }
+
+    sleeplock.acquiresleep(&ip.?.lock);
+
+    if (ip.?.valid == 0) {
+        const bp = bio.bread(ip.?.dev, IBLOCK(ip.?.inum, sb));
+        const dinodes: [*]dinode = @ptrCast(&bp.data);
+        const dip = dinodes[ip.?.inum % IPB];
+        ip.?.type = dip.type;
+        ip.?.major = dip.major;
+        ip.?.minor = dip.minor;
+        ip.?.nlink = dip.nlink;
+        ip.?.size = dip.size;
+        _ = string.memmove(@ptrCast(&ip.?.addrs), @ptrCast(&dip.addrs), ip.?.addrs.len);
+        bio.brelse(bp);
+        ip.?.valid = 1;
+        if (ip.?.type == 0)
+            printf.panic("ilock: no type");
+    }
+}
 
 // Unlock the given inode.
-extern fn iunlock(ip: *file.inode) void;
+fn iunlock(ip: ?*file.inode) void {
+    if (ip == null or !sleeplock.holdingsleep(&ip.?.lock) or ip.?.ref < 1) {
+        printf.panic("iunlock");
+    }
+
+    sleeplock.releasesleep(&ip.?.lock);
+}
 
 // Drop a reference to an in-memory inode.
 // If that was the last reference, the inode table entry can
@@ -224,10 +372,37 @@ extern fn iunlock(ip: *file.inode) void;
 // to it, free the inode (and its content) on disk.
 // All calls to iput() must be inside a transaction in
 // case it has to free the inode.
-pub extern fn iput(ip: *file.inode) void;
+fn iput(ip: *file.inode) void {
+    spinlock.acquire(&itable.lock);
+
+    if (ip.ref == 1 and ip.valid != 0 and ip.nlink == 0) {
+        // inode has no links and no other references: truncate and free.
+
+        // ip->ref == 1 means no other process can have ip locked,
+        // so this acquiresleep() won't block (or deadlock).
+        sleeplock.acquiresleep(&ip.lock);
+
+        spinlock.release(&itable.lock);
+
+        itrunc(ip);
+        ip.type = 0;
+        iupdate(ip);
+        ip.valid = 0;
+
+        sleeplock.releasesleep(&ip.lock);
+
+        spinlock.acquire(&itable.lock);
+    }
+
+    ip.ref -= 1;
+    spinlock.release(&itable.lock);
+}
 
 // Common idiom: unlock, then put.
-extern fn iunlockput(ip: *file.inode) void;
+fn iunlockput(ip: ?*file.inode) void {
+    iunlock(ip);
+    iput(ip.?);
+}
 
 // Inode content
 //
@@ -239,21 +414,124 @@ extern fn iunlockput(ip: *file.inode) void;
 // Return the disk block address of the nth block in inode ip.
 // If there is no such block, bmap allocates one.
 // returns 0 if out of disk space.
-extern fn bmap(ip: *file.inode, bn: c_uint) c_uint;
+fn bmap(ip: *file.inode, bn_param: c_uint) c_uint {
+    var bn = bn_param;
+    if (bn < NDIRECT) {
+        var addr = ip.addrs[bn];
+        if (addr == 0) {
+            addr = balloc(ip.dev);
+            if (addr == 0) {
+                return 0;
+            }
+            ip.addrs[bn] = addr;
+        }
+        return addr;
+    }
+    bn -= NDIRECT;
+
+    if (bn < NINDIRECT) {
+        // Load indirect block, allocating if necessary.
+        var addr = ip.addrs[NDIRECT];
+        if (addr == 0) {
+            addr = balloc(ip.dev);
+            if (addr == 0) {
+                return 0;
+            }
+            ip.addrs[NDIRECT] = addr;
+        }
+        const bp = bio.bread(ip.dev, addr);
+        const a: [*]c_uint = @ptrCast(&bp.data);
+        addr = a[bn];
+        if (addr == 0) {
+            addr = balloc(ip.dev);
+            if (addr != 0) {
+                a[bn] = addr;
+                log.log_write(bp);
+            }
+        }
+        bio.brelse(bp);
+        return addr;
+    }
+
+    printf.panic("bmap: out of range");
+}
 
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
-extern fn itrunc(ip: *file.inode) void;
+fn itrunc(ip: *file.inode) void {
+    for (0..NDIRECT) |i| {
+        if (ip.addrs[i] != 0) {
+            bfree(@intCast(ip.dev), ip.addrs[i]);
+            ip.addrs[i] = 0;
+        }
+    }
+
+    if (ip.addrs[NDIRECT] != 0) {
+        const bp = bio.bread(ip.dev, ip.addrs[NDIRECT]);
+        const a: [*]c_uint = @ptrCast(&bp.data);
+        for (0..NINDIRECT) |j| {
+            if (a[j] != 0) {
+                bfree(@intCast(ip.dev), a[j]);
+            }
+        }
+
+        bio.brelse(bp);
+        bfree(@intCast(ip.dev), ip.addrs[NDIRECT]);
+        ip.addrs[NDIRECT] = 0;
+    }
+
+    ip.size = 0;
+    iupdate(ip);
+}
 
 // Copy stat information from inode.
 // Caller must hold ip->lock.
-extern fn stati(ip: *file.inode, st: *stat.stat) void;
+fn stati(ip: *file.inode, st: *stat.stat) void {
+    st.dev = ip.dev;
+    st.ino = ip.inum;
+    st.type = ip.type;
+    st.nlink = ip.nlink;
+    st.size = ip.size;
+}
 
 // Read data from inode.
 // Caller must hold ip->lock.
 // If user_dst==1, then dst is a user virtual address;
 // otherwise, dst is a kernel address.
-extern fn readi(ip: *file.inode, user_dst: c_int, dst: u64, off: c_uint, n: c_uint) c_int;
+fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint, n: c_uint) c_int {
+    var off: i64 = off_param;
+    if (off > ip.size or off + n < off) {
+        return 0;
+    }
+    var n_var: i64 = 0;
+    if (off + n > ip.size) {
+        n_var = ip.size - off;
+    }
+
+    var tot: i64 = 0;
+    var m: i64 = 0;
+    var dst: i64 = @intCast(dst_param);
+    while (tot < n_var) : ({
+        tot += m;
+        off += m;
+        dst += m;
+    }) {
+        const addr = bmap(ip, @intCast(@divTrunc(off, BSIZE)));
+        if (addr == 0) {
+            break;
+        }
+        const bp = bio.bread(ip.dev, addr);
+        m = min(n_var - tot, BSIZE - @mod(off, BSIZE));
+        const idx: usize = @intCast(@mod(off, BSIZE));
+        if (proc.either_copyout(user_dst, @intCast(dst), @ptrCast(&bp.data[idx]), @intCast(m)) == -1) {
+            bio.brelse(bp);
+            tot = -1;
+            break;
+        }
+        bio.brelse(bp);
+    }
+    return @intCast(tot);
+}
 
 // Write data to inode.
 // Caller must hold ip->lock.
@@ -262,19 +540,117 @@ extern fn readi(ip: *file.inode, user_dst: c_int, dst: u64, off: c_uint, n: c_ui
 // Returns the number of bytes successfully written.
 // If the return value is less than the requested n,
 // there was an error of some kind.
-extern fn writei(ip: *file.inode, user_src: c_int, src: u64, off: c_uint, n: c_uint) c_int;
+fn writei(ip: *file.inode, user_src: c_int, src: u64, off: c_uint, n: c_uint) c_int {
+    if (off > ip.size or off + n < off) {
+        return -1;
+    }
+    if (off + n > MAXFILE * BSIZE) {
+        return -1;
+    }
+    var tot: usize = 0;
+    var m: usize = 0;
+    while (tot < n) : ({
+        tot += m;
+        off += m;
+        src += m;
+    }) {
+        const addr = bmap(ip, off / BSIZE);
+        if (addr == 0) {
+            break;
+        }
+        const bp = bio.bread(ip.dev, addr);
+        m = min(n - tot, BSIZE - off % BSIZE);
+        if (proc.either_copyin(bp.data + (off % BSIZE), user_src, src, m) == -1) {
+            bio.brelse(bp);
+            break;
+        }
+        log.log_write(bp);
+        bio.brelse(bp);
+    }
+
+    if (off > ip.size) {
+        ip.size = off;
+    }
+
+    // write the i-node back to disk even if the size didn't change
+    // because the loop above might have called bmap() and added a new
+    // block to ip->addrs[].
+    iupdate(ip);
+
+    return tot;
+}
 
 // Directories
 
-extern fn namecmp(s: [*:0]const u8, t: [*:0]const u8) c_int;
+fn namecmp(s: [*:0]const u8, t: [*:0]const u8) c_int {
+    return string.strncmp(s, t, DIRSIZ);
+}
 
 // Look for a directory entry in a directory.
 // If found, set *poff to byte offset of entry.
-extern fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode;
+fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
+    if (dp.type != stat.T_DIR) {
+        printf.panic("dirlookup not DIR");
+    }
+
+    var de: dirent = undefined;
+    var off: u32 = 0;
+    var inum: u32 = 0;
+    while (off < dp.size) : (off += @sizeOf(dirent)) {
+        if (readi(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent)) != @sizeOf(dirent)) {
+            printf.panic("dirlookup read");
+        }
+
+        if (de.inum == 0) {
+            continue;
+        }
+
+        if (namecmp(name, &de.name) == 0) {
+            // entry matches path element
+            if (poff) |poff_value| {
+                poff_value.* = off;
+            }
+            inum = de.inum;
+            return iget(dp.dev, inum);
+        }
+    }
+
+    return null;
+}
 
 // Write a new directory entry (name, inum) into the directory dp.
 // Returns 0 on success, -1 on failure (e.g. out of disk blocks).
-extern fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int;
+fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int {
+    var off: u32 = 0;
+    var de: dirent = undefined;
+    var ip: ?*file.inode = null;
+
+    // Check that name is not present.
+    ip = dirlookup(dp, name, null);
+    if (ip) |ip_value| {
+        iput(ip_value);
+        return -1;
+    }
+
+    // Look for an empty dirent.
+    off = 0;
+    while (off < dp.size) : (off += @sizeOf(dirent)) {
+        if (readi(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent)) != @sizeOf(dirent)) {
+            printf.panic("dirlink read");
+        }
+        if (de.inum == 0) {
+            break;
+        }
+    }
+
+    string.strncpy(de.name, name, DIRSIZ);
+    de.inum = inum;
+    if (writei(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent)) != @sizeOf(dirent)) {
+        return -1;
+    }
+
+    return 0;
+}
 
 // Paths
 
@@ -290,14 +666,89 @@ extern fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int;
 //   skipelem("a", name) = "", setting name = "a"
 //   skipelem("", name) = skipelem("////", name) = 0
 //
-extern fn skipelem(path: [*:0]u8, name: [*:0]u8) ?[*:0]u8;
+fn skipelem(var_path: [*:0]u8, name: [*:0]u8) ?[*:0]u8 {
+    var s: [*:0]u8 = undefined;
+    var len: c_uint = 0;
+    var path = var_path;
+
+    while (path[0] == '/') {
+        path += 1;
+    }
+    if (path[0] == 0) {
+        return null;
+    }
+    s = path;
+    while (path[0] != '/' and path[0] != 0) {
+        path += 1;
+    }
+    len = @intCast(path - s);
+    // len = @intFromPtr(&path) - @intFromPtr(&s);
+    if (len >= DIRSIZ) {
+        _ = string.memmove(name, s, DIRSIZ);
+    } else {
+        _ = string.memmove(name, s, len);
+        name[len] = 0;
+    }
+    while (path[0] == '/') {
+        path += 1;
+    }
+    return path;
+}
 
 // Look up and return the inode for a path name.
 // If parent != 0, return the inode for the parent and copy the final
 // path element into name, which must have room for DIRSIZ bytes.
 // Must be called inside a transaction since it calls iput().
-extern fn namex(path: [*:0]u8, nameiparent: c_int, name: [*:0]u8) ?*file.inode;
+fn namex(path: [*:0]const u8, param_nameiparent: c_int, name: [*:0]u8) ?*file.inode {
+    var next: ?*file.inode = undefined;
 
-pub extern fn namei(path: [*:0]const u8) ?*file.inode;
+    var ip = if (path[0] == '/')
+        iget(param.ROOTDEV, ROOTINO)
+    else
+        idup(proc.myproc().?.cwd.?);
 
-extern fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode;
+    var path_value: [*:0]u8 = @constCast(path);
+    while (true) {
+        const m_path = skipelem(path_value, name);
+        if (m_path == null) {
+            break;
+        }
+        path_value = m_path.?;
+
+        ilock(ip);
+        if (ip.type != stat.T_DIR) {
+            iunlockput(ip);
+            return null;
+        }
+        if (param_nameiparent != 0 and path_value[0] == '\x00') {
+            // Stop one level early.
+            iunlock(ip);
+            return ip;
+        }
+        next = dirlookup(ip, name, null);
+        if (next == null) {
+            iunlockput(ip);
+            return null;
+        }
+        iunlockput(ip);
+        ip = next.?;
+    }
+    if (param_nameiparent != 0) {
+        iput(ip);
+        return null;
+    }
+    return ip;
+}
+
+pub fn namei(path: [*:0]const u8) ?*file.inode {
+    // Create fixed-size null-terminated array filled with zeros
+    var name: [DIRSIZ:0]u8 = .{0} ** DIRSIZ;
+
+    // Cast pointer to null-terminated pointer type
+    const name_ptr: [*:0]u8 = @ptrCast(&name);
+    return namex(path, 0, name_ptr);
+}
+
+fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode {
+    return namex(path, 1, name);
+}

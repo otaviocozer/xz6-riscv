@@ -1,5 +1,4 @@
 // Mutual exclusion spin locks.
-const defs = @import("defs.zig");
 const proc = @import("proc.zig");
 const riscv = @import("riscv.zig");
 const printf = @import("printf.zig");
@@ -10,11 +9,11 @@ pub const spinlock = extern struct {
     locked: c_uint, // Is the lock held?
 
     // For debugging:
-    name: defs.cstring, // Name of lock.
+    name: [*:0]const u8, // Name of lock.
     cpu: ?*proc.cpu, // The cpu holding the lock.
 };
 
-pub fn initlock(lk: *spinlock, name: defs.cstring) void {
+pub fn initlock(lk: *spinlock, name: [*:0]const u8) void {
     lk.name = name;
     lk.locked = 0;
     lk.cpu = null;
@@ -41,7 +40,6 @@ pub fn acquire(lk: *spinlock) void {
 }
 
 // Release the lock.
-// pub extern fn release(lk: *spinlock) void;
 pub fn release(lk: *spinlock) void {
     if (holding(lk) == 0) {
         printf.panic("release");

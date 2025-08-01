@@ -1,5 +1,4 @@
 const std = @import("std");
-const defs = @import("defs.zig");
 const spinlock = @import("spinlock.zig");
 const console = @import("console.zig");
 
@@ -204,7 +203,7 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
     return 0;
 }
 
-pub fn panic(s: defs.cstring) noreturn {
+pub fn panic(s: [*:0]const u8) noreturn {
     pr.locking = true;
     _ = printf("panic: ", .{});
     _ = printf("%s\n", .{s});

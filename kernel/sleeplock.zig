@@ -20,11 +20,11 @@ pub fn initsleeplock(lk: *sleeplock, name: [*:0]const u8) void {
 
 pub fn acquiresleep(lk: *sleeplock) void {
     spinlock.acquire(&lk.lk);
-    while (lk.locked) {
+    while (lk.locked != 0) {
         proc.sleep(lk, &lk.lk);
     }
     lk.locked = 1;
-    lk.pid = proc.myproc().pid;
+    lk.pid = proc.myproc().?.pid;
     spinlock.release(&lk.lk);
 }
 
@@ -36,9 +36,9 @@ pub fn releasesleep(lk: *sleeplock) void {
     spinlock.release(&lk.lk);
 }
 
-pub fn holdingsleep(lk: *sleeplock) void {
+pub fn holdingsleep(lk: *sleeplock) bool {
     spinlock.acquire(&lk.lk);
-    const r = lk.locked and (lk.pid == proc.myproc().pid);
+    const r = lk.locked != 0 and (lk.pid == proc.myproc().?.pid);
     spinlock.release(&lk.lk);
     return r;
 }
