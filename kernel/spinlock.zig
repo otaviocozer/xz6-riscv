@@ -3,6 +3,7 @@ const proc = @import("proc.zig");
 const riscv = @import("riscv.zig");
 const printf = @import("printf.zig");
 const std = @import("std");
+const virtio_disk = @import("virtio_disk.zig");
 
 // Mutual exclusion lock.
 pub const spinlock = extern struct {
@@ -32,8 +33,7 @@ pub fn acquire(lk: *spinlock) void {
         std.atomic.spinLoopHint();
     }
 
-    //TODO:: How to resolve in zig?
-    // __sync_synchronize();
+    virtio_disk.fullBarrier();
 
     // Record info about lock acquisition for holding() and debugging.
     lk.cpu = proc.mycpu();
@@ -47,14 +47,13 @@ pub fn release(lk: *spinlock) void {
 
     lk.cpu = null;
 
-    //TODO: HOW TO RESOLVE IN ZIG
     // Tell the C compiler and the CPU to not move loads or stores
     // past this point, to ensure that all the stores in the critical
     // section are visible to other CPUs before the lock is released,
     // and that loads in the critical section occur strictly before
     // the lock is released.
     // On RISC-V, this emits a fence instruction.
-    // __sync_synchronize();
+    virtio_disk.fullBarrier();
 
     // Release the lock, equivalent to lk->locked = 0.
     @atomicStore(c_uint, &lk.locked, 0, .seq_cst);

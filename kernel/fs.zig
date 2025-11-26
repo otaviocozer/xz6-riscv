@@ -68,7 +68,7 @@ pub inline fn BBLOCK(b: c_uint, sb_var: superblock) c_uint {
 }
 
 // Directory is a file containing a sequence of dirent structures.
-const DIRSIZ = 14;
+pub const DIRSIZ = 14;
 
 const dirent = extern struct {
     inum: c_ushort,
@@ -332,7 +332,7 @@ pub fn idup(ip: *file.inode) *file.inode {
 
 // Lock the given inode.
 // Reads the inode from disk if necessary.
-fn ilock(ip: ?*file.inode) void {
+pub fn ilock(ip: ?*file.inode) void {
     if (ip == null or ip.?.ref < 1) {
         printf.panic("ilock");
     }
@@ -372,7 +372,7 @@ fn iunlock(ip: ?*file.inode) void {
 // to it, free the inode (and its content) on disk.
 // All calls to iput() must be inside a transaction in
 // case it has to free the inode.
-fn iput(ip: *file.inode) void {
+pub fn iput(ip: *file.inode) void {
     spinlock.acquire(&itable.lock);
 
     if (ip.ref == 1 and ip.valid != 0 and ip.nlink == 0) {
@@ -399,7 +399,7 @@ fn iput(ip: *file.inode) void {
 }
 
 // Common idiom: unlock, then put.
-fn iunlockput(ip: ?*file.inode) void {
+pub fn iunlockput(ip: ?*file.inode) void {
     iunlock(ip);
     iput(ip.?);
 }
@@ -620,7 +620,7 @@ fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
 
 // Write a new directory entry (name, inum) into the directory dp.
 // Returns 0 on success, -1 on failure (e.g. out of disk blocks).
-fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int {
+pub fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int {
     var off: u32 = 0;
     var de: dirent = undefined;
     var ip: ?*file.inode = null;
@@ -749,6 +749,6 @@ pub fn namei(path: [*:0]const u8) ?*file.inode {
     return namex(path, 0, name_ptr);
 }
 
-fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode {
+pub fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode {
     return namex(path, 1, name);
 }

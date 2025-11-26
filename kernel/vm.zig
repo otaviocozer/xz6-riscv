@@ -265,15 +265,45 @@ fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) 
 // newsz.  oldsz and newsz need not be page-aligned, nor does newsz
 // need to be less than oldsz.  oldsz can be larger than the actual
 // process size.  Returns the new process size.
-extern fn uvmdealloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64) u64;
+fn uvmdealloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64) u64 {
+    if (newsz >= oldsz) {
+        return oldsz;
+    }
+
+    if (riscv.PGROUNDUP(newsz) < riscv.PGROUNDUP(oldsz)) {
+        const npages: u64 = (riscv.PGROUNDUP(oldsz) - riscv.PGROUNDUP(newsz)) / riscv.PGSIZE;
+        uvmunmap(pagetable, riscv.PGROUNDUP(newsz), npages, 1);
+    }
+
+    return newsz;
+}
 
 // Recursively free page-table pages.
 // All leaf mappings must already have been removed.
-extern fn freewalk(pagetable: riscv.pagetable_t) void;
+fn freewalk(pagetable: riscv.pagetable_t) void {
+    // there are 2^9 = 512 PTEs in a page table.
+    for (0..512) |i| {
+        const pte = pagetable[i];
+        if ((pte & riscv.PTE_V) != 0 and (pte & (riscv.PTE_R | riscv.PTE_W | riscv.PTE_X)) == 0) {
+            // this PTE points to a lower-level page table.
+            const child = riscv.PTE2PA(pte);
+            freewalk(@ptrFromInt(child));
+            pagetable[i] = 0;
+        } else if ((pte & riscv.PTE_V) != 0) {
+            printf.panic("freewalk: leaf");
+        }
+    }
+    kalloc.kfree(@ptrCast(pagetable));
+}
 
 // Free user memory pages,
 // then free page-table pages.
-pub extern fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void;
+pub fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void {
+    if (sz > 0) {
+        uvmunmap(pagetable, 0, riscv.PGROUNDUP(sz) / riscv.PGSIZE, 1);
+    }
+    freewalk(pagetable);
+}
 
 // Given a parent process's page table, copy
 // its memory into a child's page table.
@@ -281,24 +311,141 @@ pub extern fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void;
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
-extern fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int;
+fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int {
+    var i: u64 = 0;
+    var err = false;
+    while (i < sz) : (i += riscv.PGSIZE) {
+        const pte = walk(old, i, 0) orelse {
+            printf.panic("uvmcopy: pte should exist");
+        };
+        if ((pte.* & riscv.PTE_V) == 0) {
+            printf.panic("uvmcopy: page not present");
+        }
+        const pa = riscv.PTE2PA(pte.*);
+        const flags = riscv.PTE_FLAGS(pte.*);
+        const mem = kalloc.kalloc() orelse {
+            err = true;
+            break;
+        };
+        string.memmove(mem, @ptrCast(pa), riscv.PGSIZE);
+        if (mappages(new, i, riscv.PGSIZE, @ptrFromInt(mem), flags) != 0) {
+            kalloc.kfree(mem);
+            err = true;
+            break;
+        }
+    }
+
+    if (err) {
+        uvmunmap(new, 0, i / riscv.PGSIZE, 1);
+        return -1;
+    }
+
+    return 0;
+}
 
 // mark a PTE invalid for user access.
 // used by exec for the user stack guard page.
-extern fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void;
+fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void {
+    const pte = walk(pagetable, va, 0) orelse {
+        printf.panic("uvmclear");
+    };
+    pte.* &= ~riscv.PTE_U;
+}
 
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
-pub extern fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int;
+pub fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int {
+    var src_var = src;
+    var len_var = len;
+    var dstva_var = dstva;
+    while (len_var > 0) {
+        const va0 = riscv.PGROUNDDOWN(dstva_var);
+        if (va0 >= riscv.MAXVA) {
+            return -1;
+        }
+        const pte = walk(pagetable, va0, 0) orelse return -1;
+        if ((pte.* & riscv.PTE_V) == 0 or (pte.* & riscv.PTE_U) == 0 or (pte.* & riscv.PTE_W) == 0) {
+            return -1;
+        }
+        const pa0 = riscv.PTE2PA(pte.*);
+        var n = riscv.PGSIZE - (dstva_var - va0);
+        if (n > len_var) {
+            n = len_var;
+        }
+        _ = string.memmove(@ptrFromInt(pa0 + (dstva_var - va0)), src_var, @intCast(n));
+
+        len_var -= n;
+        src_var += n;
+        dstva_var = va0 + riscv.PGSIZE;
+    }
+    return 0;
+}
 
 // Copy from user to kernel.
 // Copy len bytes to dst from virtual address srcva in a given page table.
 // Return 0 on success, -1 on error.
-extern fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_int;
+fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_int {
+    var len_var = len;
+    var srcva_var = srcva;
+    var dst_var = dst;
+    while (len_var > 0) {
+        const va0 = riscv.PGROUNDDOWN(srcva_var);
+        const pa0 = walkaddr(pagetable, va0);
+        if (pa0 == 0) {
+            return -1;
+        }
+        var n = riscv.PGSIZE - (srcva_var - va0);
+        if (n > len_var)
+            n = len_var;
+        _ = string.memmove(dst_var, @ptrFromInt(pa0 + (srcva_var - va0)), @intCast(n));
+
+        len_var -= n;
+        dst_var += n;
+        srcva_var = va0 + riscv.PGSIZE;
+    }
+    return 0;
+}
 
 // Copy a null-terminated string from user to kernel.
 // Copy bytes to dst from virtual address srcva in a given page table,
 // until a '\0', or max.
 // Return 0 on success, -1 on error.
-extern fn copyinstr(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, max: u64) c_int;
+fn copyinstr(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, max: u64) c_int {
+    var got_null = false;
+    var idx = max;
+
+    while (got_null and idx > 0) {
+        const va0 = riscv.PGROUNDDOWN(srcva);
+        const pa0 = walkaddr(pagetable, va0);
+        if (pa0 == 0) {
+            return -1;
+        }
+        var n: u64 = riscv.PGSIZE - (srcva - va0);
+        if (n > idx) {
+            n = idx;
+        }
+
+        const p: [*]u8 = @ptrFromInt(pa0 + (srcva - va0));
+        while (n > 0) {
+            if (p.* == 0) {
+                dst[0] = 0;
+                got_null = true;
+                break;
+            } else {
+                dst[0] = p.*;
+            }
+            n -= 1;
+            idx -= 1;
+            p += 1;
+            dst += 1;
+        }
+
+        srcva = va0 + riscv.PGSIZE;
+    }
+    if (got_null) {
+        return 0;
+    } else {
+        return -1;
+    }
+}

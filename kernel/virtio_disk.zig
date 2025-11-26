@@ -307,12 +307,12 @@ pub fn virtio_disk_rw(b: *buf.buf, write: c_int) void {
     // tell the device the first index in our chain of descriptors.
     disk.avail.?.ring[disk.avail.?.idx % virtio.NUM] = @intCast(idx[0]);
 
-    // __sync_synchronize(); //TODO: DO SOMETHING
+    fullBarrier();
 
     // tell the device another avail ring entry is available.
     disk.avail.?.idx += 1; // not % NUM ...
 
-    // __sync_synchronize(); //TODO: DO SOMETHING
+    fullBarrier();
 
     R(virtio.VIRTIO_MMIO_QUEUE_NOTIFY).* = 0; // value is queue number
 
@@ -338,13 +338,13 @@ pub fn virtio_disk_intr() void {
     // in the next interrupt, which is harmless.
     R(virtio.VIRTIO_MMIO_INTERRUPT_ACK).* = R(virtio.VIRTIO_MMIO_INTERRUPT_STATUS).* & 0x3;
 
-    // __sync_synchronize(); //TODO: DO SOMETHING
+    fullBarrier();
 
     // the device increments disk.used->idx when it
     // adds an entry to the used ring.
 
     while (disk.used_idx != disk.used.?[0].idx) {
-        // __sync_synchronize(); //TODO: DO SOMETHING
+        fullBarrier();
         const id = disk.used.?.ring[disk.used_idx % virtio.NUM].id;
 
         if (disk.info[id].status != 0) {
@@ -359,4 +359,9 @@ pub fn virtio_disk_intr() void {
     }
 
     spinlock.release(&disk.vdisk_lock);
+}
+
+pub inline fn fullBarrier() void {
+    //will this work in place of __sync_synchronize
+    asm volatile ("fence rw, rw" ::: "memory");
 }

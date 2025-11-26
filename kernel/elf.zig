@@ -1,9 +1,9 @@
 // Format of an ELF executable file
 
-const ELF_MAGIC = 0x464C457F; // "\x7FELF" in little endian
+pub const ELF_MAGIC: u32 = 0x464C457F; // "\x7FELF" in little endian
 
 // File header
-const elfhdr = extern struct {
+pub const elfhdr = extern struct {
     magic: c_uint, // must equal ELF_MAGIC
     elf: c_char[12],
     type: c_ushort,
@@ -22,7 +22,7 @@ const elfhdr = extern struct {
 };
 
 // Program section header
-const proghdr = extern struct {
+pub const proghdr = extern struct {
     type: u32,
     flags: u32,
     off: u64,
@@ -34,9 +34,9 @@ const proghdr = extern struct {
 };
 
 // Values for Proghdr type
-const ELF_PROG_LOAD = 1;
+pub const ELF_PROG_LOAD = 1;
 
 // Flag bits for Proghdr flags
-const ELF_PROG_FLAG_EXEC = 1;
-const ELF_PROG_FLAG_WRITE = 2;
-const ELF_PROG_FLAG_READ = 4;
+pub const ELF_PROG_FLAG_EXEC = 1;
+pub const ELF_PROG_FLAG_WRITE = 2;
+pub const ELF_PROG_FLAG_READ = 4;

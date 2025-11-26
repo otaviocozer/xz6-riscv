@@ -8,6 +8,11 @@ const fs = @import("fs.zig");
 const spinlock = @import("spinlock.zig");
 const sleeplock = @import("sleeplock.zig");
 const pipe = @import("pipe.zig");
+const printf = @import("printf.zig");
+const log = @import("log.zig");
+const stat = @import("stat.zig");
+const vm = @import("vm.zig");
+const proc = @import("proc.zig");
 
 pub const file = extern struct {
     type: enum(u8) { FD_NONE, FD_PIPE, FD_INODE, FD_DEVICE },
@@ -66,22 +71,157 @@ pub fn fileinit() void {
 }
 
 // Allocate a file structure.
-extern fn filealloc() ?*file;
+pub fn filealloc() ?*file {
+    spinlock.acquire(&ftable.lock);
+    for (ftable.file) |f| {
+        if (f.ref == 0) {
+            f.ref = 1;
+            spinlock.release(&ftable.lock);
+            return f;
+        }
+    }
+    spinlock.release(&ftable.lock);
+    return 0;
+}
 
 // Increment ref count for file f.
-pub extern fn filedup(f: *file) *file;
+pub fn filedup(f: *file) *file {
+    spinlock.acquire(&ftable.lock);
+    if (f.ref < 1) {
+        printf.panic("filedup");
+    }
+    f.ref += 1;
+    spinlock.release(&ftable.lock);
+    return f;
+}
 
 // Close file f.  (Decrement ref count, close when reaches 0.)
-pub extern fn fileclose(f: *file) void;
+pub fn fileclose(f: *file) void {
+    const ff: file = undefined;
+
+    spinlock.acquire(&ftable.lock);
+    if (f.ref < 1) {
+        printf.panic("fileclose");
+    }
+
+    if (f.ref > 1) {
+        f.ref -= 1;
+        spinlock.release(&ftable.lock);
+        return;
+    }
+    ff = *f;
+    f.ref = 0;
+    f.type = .FD_NONE;
+    spinlock.release(&ftable.lock);
+
+    if (ff.type == .FD_PIPE) {
+        pipe.pipeclose(ff.pipe, ff.writable);
+    } else if (ff.type == .FD_INODE or ff.type == .FD_DEVICE) {
+        log.begin_op();
+        fs.iput(ff.ip);
+        log.end_op();
+    }
+}
 
 // Get metadata about file f.
 // addr is a user virtual address, pointing to a struct stat.
-extern fn filestat(f: *file, addr: u64) c_int;
+fn filestat(f: *file, addr: u64) c_int {
+    const p = proc.myproc().?;
+    var st: stat = undefined;
+
+    if (f.type == .FD_INODE or f.type == .FD_DEVICE) {
+        fs.ilock(f.ip);
+        fs.stati(f.ip, &st);
+        fs.iunlock(f.ip);
+        if (vm.copyout(p.pagetable, addr, @ptrCast(&st), @sizeOf(@TypeOf(st))) < 0) {
+            return -1;
+        }
+        return 0;
+    }
+    return -1;
+}
 
 // Read from file f.
 // addr is a user virtual address.
-extern fn fileread(f: *file, addr: u64, n: c_int) c_int;
+fn fileread(f: *file, addr: u64, n: c_int) c_int {
+    var r: c_int = 0;
+
+    if (f.readable == 0) {
+        return -1;
+    }
+
+    if (f.type == .FD_PIPE) {
+        r = pipe.piperead(f.pipe, addr, n);
+    } else if (f.type == .FD_DEVICE) {
+        if (f.major < 0 or f.major >= param.NDEV or devsw[f.major].read != 0) {
+            return -1;
+        }
+        r = devsw[f.major].read(1, addr, n);
+    } else if (f.type == .FD_INODE) {
+        fs.ilock(f.ip);
+        r = fs.readi(f.ip, 1, addr, f.off, n);
+        if (r > 0) {
+            f.off += r;
+        }
+        fs.iunlock(f.ip);
+    } else {
+        printf.panic("fileread");
+    }
+
+    return r;
+}
 
 // Write to file f.
 // addr is a user virtual address.
-extern fn filewrite(f: *file, addr: u64, n: c_int) c_int;
+fn filewrite(f: *file, addr: u64, n: c_int) c_int {
+    var r: c_int = 0;
+    var ret: c_int = 0;
+
+    if (f.writable == 0) {
+        return -1;
+    }
+
+    if (f.type == .FD_PIPE) {
+        ret = pipe.pipewrite(f.pipe, addr, n);
+    } else if (f.type == .FD_DEVICE) {
+        if (f.major < 0 or f.major >= param.NDEV or devsw[f.major].write != 0) {
+            return -1;
+        }
+        ret = devsw[f.major].write(1, addr, n);
+    } else if (f.type == .FD_INODE) {
+        // write a few blocks at a time to avoid exceeding
+        // the maximum log transaction size, including
+        // i-node, indirect block, allocation blocks,
+        // and 2 blocks of slop for non-aligned writes.
+        // this really belongs lower down, since writei()
+        // might be writing a device like the console.
+        const max: c_int = ((param.MAXOPBLOCKS - 1 - 1 - 2) / 2) * fs.BSIZE;
+        var i: c_int = 0;
+        while (i < n) {
+            var n1 = n - i;
+            if (n1 > max) {
+                n1 = max;
+            }
+
+            log.begin_op();
+            fs.ilock(f.ip);
+            r = fs.writei(f.ip, 1, addr + i, f.off, n1);
+            if (r > 0) {
+                f.off += r;
+            }
+            fs.iunlock(f.ip);
+            log.end_op();
+
+            if (r != n1) {
+                // error from writei
+                break;
+            }
+            i += r;
+        }
+        ret = if (i == n) n else -1;
+    } else {
+        printf.panic("filewrite");
+    }
+
+    return ret;
+}

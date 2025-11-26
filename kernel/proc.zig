@@ -544,7 +544,7 @@ pub fn scheduler() void {
 fn sched() void {
     const p = myproc().?;
 
-    if (spinlock.holding(&p.lock) == 1)
+    if (spinlock.holding(&p.lock) == 0)
         printf.panic("sched p->lock");
     if (mycpu().noff != 1)
         printf.panic("sched locks");
