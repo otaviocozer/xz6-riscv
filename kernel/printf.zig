@@ -128,12 +128,17 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
             's' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
+                    const ti = @typeInfo(@TypeOf(arg));
                     const s = if (@TypeOf(arg) == [*:0]const u8 or @TypeOf(arg) == [*:0]u8)
                         std.mem.span(arg)
+                    else if (ti == .array and ti.array.sentinel() == 0)
+                        arg
+                    else if (ti == .pointer)
+                        arg[0..arg.len]
                     else if (@TypeOf(arg) == []const u8 or @TypeOf(arg) == []u8)
                         arg
                     else
-                        @compileError("Expected string type");
+                        @compileError("Expected string type " ++ fields_info[arg_index].name);
 
                     for (s) |char| {
                         console.consputc(char);

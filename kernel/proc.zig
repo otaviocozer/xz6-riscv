@@ -117,17 +117,17 @@ const proc_t = extern struct {
     name: [15:0]u8, // Process name (debugging)
 };
 
-extern var cpus: [param.NCPU]cpu;
+var cpus: [param.NCPU]cpu = undefined;
 // extern var cpus: [*]cpu;
 
-extern var proc: [param.NPROC]proc_t;
+var proc: [param.NPROC]proc_t = undefined;
 // extern var proc: [*]proc_t;
 
-extern var initproc: *proc_t;
+var initproc: *proc_t = undefined;
 
 var nextpid: c_int = 1;
 
-extern var pid_lock: spinlock.spinlock;
+pub export var pid_lock: spinlock.spinlock = undefined;
 
 var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 
@@ -135,12 +135,12 @@ var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 // parents are not lost. helps obey the
 // memory model when using p->parent.
 // must be acquired before any p->lock.
-extern var wait_lock: spinlock.spinlock;
+pub export var wait_lock: spinlock.spinlock = undefined;
 
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
-pub fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void {
+pub export fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void {
     for (0..param.NPROC) |i| {
         const pa = kalloc.kalloc() orelse printf.panic("kalloc");
         const va = memlayout.KSTACK(i);
@@ -165,21 +165,21 @@ pub fn procinit() void {
 // Must be called with interrupts disabled,
 // to prevent race with process being moved
 // to a different CPU.
-pub fn cpuid() u64 {
+pub export fn cpuid() u64 {
     const id = riscv.r_tp();
     return id;
 }
 
 // Return this CPU's cpu struct.
 // Interrupts must be disabled.
-pub fn mycpu() *cpu {
+pub export fn mycpu() *cpu {
     const id = cpuid();
     const c = &cpus[id];
     return c;
 }
 
 // Return the current struct proc *, or zero if none.
-pub fn myproc() ?*proc_t {
+pub export fn myproc() ?*proc_t {
     spinlock.push_off();
     const c = mycpu();
     const p = c.proc;
@@ -268,7 +268,7 @@ fn freeproc(p: *proc_t) void {
 
 // Create a user page table for a given process, with no user memory,
 // but with trampoline and trapframe pages.
-fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t {
+pub export fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t {
     // An empty page table.
     const pagetable = vm.uvmcreate() orelse return null;
 
@@ -294,7 +294,7 @@ fn proc_pagetable(p: *proc_t) ?riscv.pagetable_t {
 
 // Free a process's page table, and free the
 // physical memory it refers to.
-fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void {
+pub export fn proc_freepagetable(pagetable: riscv.pagetable_t, sz: u64) void {
     vm.uvmunmap(pagetable, memlayout.TRAMPOLINE, 1, 0);
     vm.uvmunmap(pagetable, memlayout.TRAPFRAME, 1, 0);
     vm.uvmfree(pagetable, sz);
@@ -329,32 +329,35 @@ pub fn userinit() void {
 
 // Grow or shrink user memory by n bytes.
 // Return 0 on success, -1 on failure.
-fn growproc(n: c_int) c_int {
+pub export fn growproc(n: c_int) c_int {
     const p = myproc().?;
 
     var sz = p.sz;
     if (n > 0) {
-        if (vm.uvmalloc(p.pagetable, sz, sz + n, riscv.PTE_W)) |new_sz| {
+        const nn: u64 = @intCast(n);
+        const new_sz = vm.uvmalloc(p.pagetable.?, sz, sz + nn, riscv.PTE_W);
+        if (new_sz > 0) {
             sz = new_sz;
         } else {
             return -1;
         }
     } else if (n < 0) {
-        sz = vm.uvmdealloc(p.pagetable, sz, sz + n);
+        const nn: u64 = @intCast(-n);
+        sz = vm.uvmdealloc(p.pagetable.?, sz, sz - nn);
     }
     p.sz = sz;
     return 0;
 }
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
-fn fork() c_int {
+pub export fn fork() c_int {
     const p = myproc().?;
 
     // Allocate process.
     const np = allocproc() orelse return -1;
 
     // Copy user memory from parent to child.
-    if (vm.uvmcopy(p.pagetable, np.pagetable, p.sz) < 0) {
+    if (vm.uvmcopy(p.pagetable.?, np.pagetable.?, p.sz) < 0) {
         freeproc(np);
         spinlock.release(&np.lock);
         return -1;
@@ -369,12 +372,12 @@ fn fork() c_int {
 
     // increment reference counts on open file descriptors.
     for (0..param.NOFILE) |i| {
-        if (p.ofile[i]) {
-            np.ofile[i] = file.filedup(p.ofile[i]);
+        if (p.ofile[i] != null) {
+            np.ofile[i] = file.filedup(p.ofile[i].?);
         }
     }
-    np.cwd = fs.idup(p.cwd);
-    string.safestrcpy(np.name, p.name, p.name.len);
+    np.cwd = fs.idup(p.cwd.?);
+    _ = string.safestrcpy(np.name[0..], p.name[0..], p.name.len);
 
     const pid = np.pid;
     spinlock.release(&np.lock);
@@ -392,7 +395,7 @@ fn fork() c_int {
 
 // Pass p's abandoned children to init.
 // Caller must hold wait_lock.
-fn reparent(p: *proc) void {
+fn reparent(p: *proc_t) void {
     for (proc[0..param.NPROC]) |*pp| {
         if (pp.parent == p) {
             pp.parent = initproc;
@@ -404,7 +407,7 @@ fn reparent(p: *proc) void {
 // Exit the current process.  Does not return.
 // An exited process remains in the zombie state
 // until its parent calls wait().
-fn exit(status: c_int) noreturn {
+pub export fn exit(status: c_int) noreturn {
     const p = myproc().?;
 
     if (p == initproc) {
@@ -430,7 +433,7 @@ fn exit(status: c_int) noreturn {
     reparent(p);
 
     // Parent might be sleeping in wait().
-    wakeup(p.parent);
+    wakeup(@alignCast(@ptrCast(p.parent.?)));
 
     spinlock.acquire(&p.lock);
 
@@ -446,7 +449,7 @@ fn exit(status: c_int) noreturn {
 
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
-fn wait(addr: u64) c_int {
+pub export fn wait(addr: u64) c_int {
     var havekids = false;
     var pid: c_int = undefined;
     const p = myproc().?;
@@ -459,13 +462,13 @@ fn wait(addr: u64) c_int {
         for (proc[0..param.NPROC]) |*pp| {
             if (pp.parent == p) {
                 // make sure the child isn't still in exit() or swtch().
-                spinlock.acquire(pp.lock);
+                spinlock.acquire(&pp.lock);
 
                 havekids = true;
                 if (pp.state == .ZOMBIE) {
                     // Found one.
                     pid = pp.pid;
-                    if (addr != 0 and vm.copyout(p.pagetable.?, addr, @alignCast(@ptrCast(&pp.xstate)), @sizeOf(pp.xstate)) < 0) {
+                    if (addr != 0 and vm.copyout(p.pagetable.?, addr, @alignCast(@ptrCast(&pp.xstate)), @sizeOf(@TypeOf(pp.xstate))) < 0) {
                         spinlock.release(&pp.lock);
                         spinlock.release(&wait_lock);
                         return -1;
@@ -559,7 +562,7 @@ fn sched() void {
 }
 
 // Give up the CPU for one scheduling round.
-fn yield() void {
+pub export fn yield() void {
     const p = myproc().?;
     spinlock.acquire(&p.lock);
     p.state = .RUNNABLE;
@@ -590,7 +593,7 @@ fn forkret() void {
 
 // Atomically release lock and sleep on chan.
 // Reacquires lock when awakened.
-pub fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void {
+pub export fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void {
     const p = myproc().?;
 
     // Must acquire p->lock in order to
@@ -619,7 +622,7 @@ pub fn sleep(chan: *anyopaque, lk: *spinlock.spinlock) void {
 
 // Wake up all processes sleeping on chan.
 // Must be called without any p->lock.
-pub fn wakeup(chan: *anyopaque) void {
+pub export fn wakeup(chan: *anyopaque) void {
     for (proc[0..param.NPROC]) |*p| {
         if (p != myproc()) {
             spinlock.acquire(&p.lock);
@@ -634,7 +637,7 @@ pub fn wakeup(chan: *anyopaque) void {
 // Kill the process with the given pid.
 // The victim won't exit until it tries to return
 // to user space (see usertrap() in trap.c).
-fn kill(pid: c_int) c_int {
+pub export fn kill(pid: c_int) c_int {
     for (proc[0..param.NPROC]) |*p| {
         spinlock.acquire(&p.lock);
         if (p.pid == pid) {
@@ -651,13 +654,13 @@ fn kill(pid: c_int) c_int {
     return -1;
 }
 
-fn setkilled(p: *proc) void {
+pub export fn setkilled(p: *proc_t) void {
     spinlock.acquire(&p.lock);
     p.killed = 1;
     spinlock.release(&p.lock);
 }
 
-fn killed(p: *proc) c_int {
+pub export fn killed(p: *proc_t) c_int {
     spinlock.acquire(&p.lock);
     const k = p.killed;
     spinlock.release(&p.lock);
@@ -667,7 +670,7 @@ fn killed(p: *proc) c_int {
 // Copy to either a user address, or kernel address,
 // depending on usr_dst.
 // Returns 0 on success, -1 on error.
-pub fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int {
+pub export fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_int {
     const p = myproc().?;
     if (user_dst != 0) {
         return vm.copyout(p.pagetable.?, dst, @ptrCast(src), @intCast(len));
@@ -680,12 +683,12 @@ pub fn either_copyout(user_dst: c_int, dst: u64, src: *anyopaque, len: u64) c_in
 // Copy from either a user address, or kernel address,
 // depending on usr_src.
 // Returns 0 on success, -1 on error.
-fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int {
+pub export fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int {
     const p = myproc().?;
-    if (user_src) {
-        return vm.copyin(p.pagetable, dst, src, len);
+    if (user_src != 0) {
+        return vm.copyin(p.pagetable.?, @alignCast(@ptrCast(dst)), src, len);
     } else {
-        string.memmove(dst, @ptrFromInt(src), len);
+        _ = string.memmove(dst, @ptrFromInt(src), @intCast(len));
         return 0;
     }
 }
@@ -693,19 +696,19 @@ fn either_copyin(dst: *anyopaque, user_src: c_int, src: u64, len: u64) c_int {
 // Print a process listing to console.  For debugging.
 // Runs when user types ^P on console.
 // No lock to avoid wedging a stuck machine further.
-fn procdump() void {
-    const states = [_][]const u8{ "unused", "used", "sleep ", "runble", "run", "zombie" };
-
-    var state: []const u8 = undefined;
-    printf.printf("\n");
+pub export fn procdump() void {
+    _ = printf.printf("\n", .{});
     for (proc[0..param.NPROC]) |*p| {
-        switch (p.state) {
+        const state = switch (p.state) {
             .UNUSED => continue,
-            .USED, .SLEEPING, .RUNNABLE, .RUNNING, .ZOMBIE => state = states[@intFromPtr(p.state)],
-            else => state = "???",
-        }
-        printf.printf("%d %s %s", p.pid, state, p.name);
-        printf.printf("\n");
+            .USED => "used",
+            .SLEEPING => "sleeping",
+            .RUNNABLE => "runnable",
+            .RUNNING => "running",
+            .ZOMBIE => "zombie",
+        };
+        _ = printf.printf("%d %s %s", .{ p.pid, state, p.name });
+        _ = printf.printf("\n", .{});
     }
 }
 

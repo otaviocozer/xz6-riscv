@@ -67,7 +67,7 @@ pub fn pipealloc(f0: *?*file.file, f1: *?*file.file) c_int {
 
 pub fn pipeclose(pi: *pipe, writable: c_int) void {
     spinlock.acquire(&pi.lock);
-    if (writable) {
+    if (writable != 0) {
         pi.writeopen = 0;
         proc.wakeup(&pi.nread);
     } else {

@@ -21,7 +21,7 @@ const buf = @import("buf.zig");
 const printf = @import("printf.zig");
 const virtio_disk = @import("virtio_disk.zig");
 
-extern var bcache: extern struct {
+export var bcache: extern struct {
     lock: spinlock.spinlock,
     buf: [param.NBUF]buf.buf,
 
@@ -29,7 +29,7 @@ extern var bcache: extern struct {
     // Sorted by how recently the buffer was used.
     // head.next is most recent, head.prev is least.
     head: buf.buf,
-};
+} = undefined;
 
 pub fn binit() void {
     spinlock.initlock(&bcache.lock, "bcache");
@@ -83,7 +83,7 @@ fn bget(dev: c_uint, blockno: c_uint) *buf.buf {
 }
 
 // Return a locked buf with the contents of the indicated block.
-pub fn bread(dev: c_uint, blockno: c_uint) *buf.buf {
+pub export fn bread(dev: c_uint, blockno: c_uint) *buf.buf {
     var b = bget(dev, blockno);
     if (b.valid == 0) {
         virtio_disk.virtio_disk_rw(b, 0);
@@ -93,7 +93,7 @@ pub fn bread(dev: c_uint, blockno: c_uint) *buf.buf {
 }
 
 // Write b's contents to disk.  Must be locked.
-fn bwrite(b: *buf.buf) void {
+pub export fn bwrite(b: *buf.buf) void {
     if (!sleeplock.holdingsleep(&b.lock)) {
         printf.panic("bwrite");
     }
@@ -102,7 +102,7 @@ fn bwrite(b: *buf.buf) void {
 
 // Release a locked buffer.
 // Move to the head of the most-recently-used list.
-pub fn brelse(b: *buf.buf) void {
+pub export fn brelse(b: *buf.buf) void {
     if (!sleeplock.holdingsleep(&b.lock)) {
         printf.panic("brelse");
     }
@@ -124,13 +124,13 @@ pub fn brelse(b: *buf.buf) void {
     spinlock.release(&bcache.lock);
 }
 
-fn bpin(b: *buf.buf) void {
+pub export fn bpin(b: *buf.buf) void {
     spinlock.acquire(&bcache.lock);
     b.refcnt += 1;
     spinlock.release(&bcache.lock);
 }
 
-fn bunpin(b: *buf.buf) void {
+pub export fn bunpin(b: *buf.buf) void {
     spinlock.acquire(&bcache.lock);
     b.refcnt -= 1;
     spinlock.release(&bcache.lock);

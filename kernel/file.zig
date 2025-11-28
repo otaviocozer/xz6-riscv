@@ -97,8 +97,6 @@ pub fn filedup(f: *file) *file {
 
 // Close file f.  (Decrement ref count, close when reaches 0.)
 pub fn fileclose(f: *file) void {
-    const ff: file = undefined;
-
     spinlock.acquire(&ftable.lock);
     if (f.ref < 1) {
         printf.panic("fileclose");
@@ -109,7 +107,7 @@ pub fn fileclose(f: *file) void {
         spinlock.release(&ftable.lock);
         return;
     }
-    ff = *f;
+    const ff = f.*;
     f.ref = 0;
     f.type = .FD_NONE;
     spinlock.release(&ftable.lock);

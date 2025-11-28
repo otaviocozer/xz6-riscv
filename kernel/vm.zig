@@ -230,7 +230,7 @@ pub fn uvmfirst(pagetable: riscv.pagetable_t, src: [*]const u8, sz: c_uint) void
 
 // Allocate PTEs and physical memory to grow process from oldsz to
 // newsz, which need not be page aligned.  Returns new size or 0 on error.
-fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) u64 {
+pub fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) u64 {
     // char *mem;
     // uint64 a;
 
@@ -242,16 +242,18 @@ fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) 
     var a = oldsz;
     while (a < newsz) : (a += riscv.PGSIZE) {
         const mem = kalloc.kalloc() orelse {
-            uvmdealloc(pagetable, a, oldsz_rounded);
+            _ = uvmdealloc(pagetable, a, oldsz_rounded);
             return 0;
         };
         _ = string.memset(mem, 0, riscv.PGSIZE);
+
+        const xperm_u64: u64 = @intCast(xperm);
         if (mappages(
             pagetable,
             a,
             riscv.PGSIZE,
-            @alignCast(@ptrCast(mem)),
-            riscv.PTE_R | riscv.PTE_U | xperm,
+            @intFromPtr(mem),
+            riscv.PTE_R | riscv.PTE_U | xperm_u64,
         ) != 0) {
             kalloc.kfree(mem);
             _ = uvmdealloc(pagetable, a, oldsz_rounded);
@@ -265,7 +267,7 @@ fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) 
 // newsz.  oldsz and newsz need not be page-aligned, nor does newsz
 // need to be less than oldsz.  oldsz can be larger than the actual
 // process size.  Returns the new process size.
-fn uvmdealloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64) u64 {
+pub fn uvmdealloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64) u64 {
     if (newsz >= oldsz) {
         return oldsz;
     }
@@ -311,7 +313,7 @@ pub fn uvmfree(pagetable: riscv.pagetable_t, sz: u64) void {
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
-fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int {
+pub fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int {
     var i: u64 = 0;
     var err = false;
     while (i < sz) : (i += riscv.PGSIZE) {
@@ -327,8 +329,8 @@ fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int {
             err = true;
             break;
         };
-        string.memmove(mem, @ptrCast(pa), riscv.PGSIZE);
-        if (mappages(new, i, riscv.PGSIZE, @ptrFromInt(mem), flags) != 0) {
+        _ = string.memmove(mem, @ptrFromInt(pa), riscv.PGSIZE);
+        if (mappages(new, i, riscv.PGSIZE, @intFromPtr(mem), flags) != 0) {
             kalloc.kfree(mem);
             err = true;
             break;
@@ -385,7 +387,7 @@ pub fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c
 // Copy from user to kernel.
 // Copy len bytes to dst from virtual address srcva in a given page table.
 // Return 0 on success, -1 on error.
-fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_int {
+pub fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_int {
     var len_var = len;
     var srcva_var = srcva;
     var dst_var = dst;
