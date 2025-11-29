@@ -15,10 +15,10 @@ const run = struct {
     next: ?*run,
 };
 
-extern var kmem: extern struct {
+var kmem: extern struct {
     lock: spinlock.spinlock,
     freelist: ?*run,
-};
+} = undefined;
 
 pub fn kinit() void {
     spinlock.initlock(&kmem.lock, "kmem");
@@ -36,7 +36,7 @@ fn freerange(pa_start: *anyopaque, pa_end: *anyopaque) void {
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
-pub fn kfree(pa: *anyopaque) void {
+pub export fn kfree(pa: *anyopaque) void {
     var r: *run = undefined;
 
     if ((@intFromPtr(pa) % riscv.PGSIZE) != 0 or
@@ -61,7 +61,7 @@ pub fn kfree(pa: *anyopaque) void {
 // Allocate one 4096-byte page of physical memory.
 // Returns a pointer that the kernel can use.
 // Returns 0 if the memory cannot be allocated.
-pub fn kalloc() ?*anyopaque {
+pub export fn kalloc() ?*anyopaque {
     var r: ?*run = undefined;
 
     spinlock.acquire(&kmem.lock);
