@@ -41,15 +41,15 @@ pub inline fn ReadReg(reg: usize) c_int {
 }
 
 pub inline fn WriteReg(reg: usize, v: c_int) void {
-    Reg(reg).* = v;
+    Reg(reg).* = @intCast(v);
 }
 
 // the transmit output buffer.
-const uart_tx_lock: spinlock = undefined;
+var uart_tx_lock: spinlock.spinlock = undefined;
 const UART_TX_BUF_SIZE = 32;
-const uart_tx_buf: [UART_TX_BUF_SIZE:0]u8 = undefined;
-const uart_tx_w: u64 = 0; // write next to uart_tx_buf[uart_tx_w % UART_TX_BUF_SIZE]
-const uart_tx_r: u64 = 0; // read next from uart_tx_buf[uart_tx_r % UART_TX_BUF_SIZE]
+var uart_tx_buf: [UART_TX_BUF_SIZE:0]c_int = undefined;
+var uart_tx_w: u64 = 0; // write next to uart_tx_buf[uart_tx_w % UART_TX_BUF_SIZE]
+var uart_tx_r: u64 = 0; // read next from uart_tx_buf[uart_tx_r % UART_TX_BUF_SIZE]
 
 extern var panicked: u8; // from printf.c
 
@@ -85,10 +85,10 @@ fn uartinit() void {
 // because it may block, it can't be called
 // from interrupts; it's only suitable for use
 // by write().
-fn uartputc(c: c_int) void {
+pub fn uartputc(c: c_int) void {
     spinlock.acquire(&uart_tx_lock);
 
-    if (panicked) {
+    if (panicked != 0) {
         while (true) {}
     }
     while (uart_tx_w == uart_tx_r + UART_TX_BUF_SIZE) {
@@ -106,10 +106,10 @@ fn uartputc(c: c_int) void {
 // use interrupts, for use by kernel printf() and
 // to echo characters. it spins waiting for the uart's
 // output register to be empty.
-fn uartputc_sync(c: c_int) void {
+pub fn uartputc_sync(c: c_int) void {
     spinlock.push_off();
 
-    if (panicked) {
+    if (panicked != 0) {
         while (true) {}
     }
 
@@ -128,7 +128,7 @@ fn uartstart() void {
     while (true) {
         if (uart_tx_w == uart_tx_r) {
             // transmit buffer is empty.
-            ReadReg(ISR);
+            _ = ReadReg(ISR);
             return;
         }
 
