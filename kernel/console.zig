@@ -184,7 +184,7 @@ pub export fn consoleintr(c_param: c_int) void {
 pub fn consoleinit() void {
     spinlock.initlock(&cons.lock, "cons");
 
-    defs.uartinit();
+    uart.uartinit();
 
     // connect read and write system calls
     // to consoleread and consolewrite.

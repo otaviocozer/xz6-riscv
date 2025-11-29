@@ -96,8 +96,6 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&install_main_zig.step);
 
     const kernel_filenames = comptime [_][]const u8{
-        "printf",
-        "uart",
         "kalloc",
         "spinlock",
         "string",
@@ -114,6 +112,7 @@ pub fn build(b: *std.Build) void {
         "sysfile",
         "plic",
         "virtio_disk",
+        "printf",
     };
 
     inline for (kernel_filenames) |kernel_filename| {

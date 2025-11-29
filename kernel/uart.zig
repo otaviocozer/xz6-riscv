@@ -53,7 +53,7 @@ var uart_tx_r: u64 = 0; // read next from uart_tx_buf[uart_tx_r % UART_TX_BUF_SI
 
 extern var panicked: u8; // from printf.c
 
-fn uartinit() void {
+pub fn uartinit() void {
     // disable interrupts.
     WriteReg(IER, 0x00);
 
@@ -152,7 +152,7 @@ fn uartstart() void {
 // read one input character from the UART.
 // return -1 if none is waiting.
 fn uartgetc() c_int {
-    if (ReadReg(LSR) & 0x01) {
+    if (ReadReg(LSR) & 0x01 != 0) {
         // input data is ready.
         return ReadReg(RHR);
     } else {
@@ -163,9 +163,9 @@ fn uartgetc() c_int {
 // handle a uart interrupt, raised because input has
 // arrived, or the uart is ready for more output, or
 // both. called from devintr().
-fn uartintr() void {
+pub export fn uartintr() void {
     // read and process incoming characters.
-    while (1) {
+    while (true) {
         const c = uartgetc();
         if (c == -1) {
             break;
@@ -174,7 +174,7 @@ fn uartintr() void {
     }
 
     // send buffered characters.
-    console.acquire(&uart_tx_lock);
+    spinlock.acquire(&uart_tx_lock);
     uartstart();
     spinlock.release(&uart_tx_lock);
 }
