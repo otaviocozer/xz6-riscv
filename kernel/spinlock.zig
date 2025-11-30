@@ -14,7 +14,7 @@ pub const spinlock = extern struct {
     cpu: ?*proc.cpu, // The cpu holding the lock.
 };
 
-pub fn initlock(lk: *spinlock, name: [*:0]const u8) void {
+pub export fn initlock(lk: *spinlock, name: [*:0]const u8) void {
     lk.name = name;
     lk.locked = 0;
     lk.cpu = null;
@@ -22,7 +22,7 @@ pub fn initlock(lk: *spinlock, name: [*:0]const u8) void {
 
 // Acquire the lock.
 // Loops (spins) until the lock is acquired.
-pub fn acquire(lk: *spinlock) void {
+pub export fn acquire(lk: *spinlock) void {
     push_off(); // disable interrupts to avoid deadlock.
     if (holding(lk) == 1) {
         printf.panic("acquire");
@@ -40,7 +40,7 @@ pub fn acquire(lk: *spinlock) void {
 }
 
 // Release the lock.
-pub fn release(lk: *spinlock) void {
+pub export fn release(lk: *spinlock) void {
     if (holding(lk) == 0) {
         printf.panic("release");
     }
