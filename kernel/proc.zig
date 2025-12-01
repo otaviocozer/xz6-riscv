@@ -335,15 +335,15 @@ pub export fn growproc(n: c_int) c_int {
     var sz = p.sz;
     if (n > 0) {
         const nn: u64 = @intCast(n);
-        const new_sz = vm.uvmalloc(p.pagetable.?, sz, sz + nn, riscv.PTE_W);
-        if (new_sz > 0) {
-            sz = new_sz;
-        } else {
+        sz = vm.uvmalloc(p.pagetable.?, sz, sz + nn, riscv.PTE_W);
+        if (sz == 0) {
             return -1;
         }
     } else if (n < 0) {
         const nn: u64 = @intCast(-n);
-        sz = vm.uvmdealloc(p.pagetable.?, sz, sz - nn);
+        if (nn <= sz) {
+            sz = vm.uvmdealloc(p.pagetable.?, sz, sz - nn);
+        }
     }
     p.sz = sz;
     return 0;

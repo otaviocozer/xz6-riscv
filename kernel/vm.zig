@@ -5,6 +5,7 @@ const proc = @import("proc.zig");
 const string = @import("string.zig");
 const printf = @import("printf.zig");
 const std = @import("std");
+//TODO: THIS ONE LATER
 
 //the kernel's page table.
 extern var kernel_pagetable: riscv.pagetable_t;
@@ -231,15 +232,12 @@ pub fn uvmfirst(pagetable: riscv.pagetable_t, src: [*]const u8, sz: c_uint) void
 // Allocate PTEs and physical memory to grow process from oldsz to
 // newsz, which need not be page aligned.  Returns new size or 0 on error.
 pub fn uvmalloc(pagetable: riscv.pagetable_t, oldsz: u64, newsz: u64, xperm: c_int) u64 {
-    // char *mem;
-    // uint64 a;
-
     if (newsz < oldsz) {
         return oldsz;
     }
 
     const oldsz_rounded = riscv.PGROUNDUP(oldsz);
-    var a = oldsz;
+    var a = oldsz_rounded;
     while (a < newsz) : (a += riscv.PGSIZE) {
         const mem = kalloc.kalloc() orelse {
             _ = uvmdealloc(pagetable, a, oldsz_rounded);
@@ -413,9 +411,11 @@ pub fn copyin(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, len: u64) c_
 // Copy bytes to dst from virtual address srcva in a given page table,
 // until a '\0', or max.
 // Return 0 on success, -1 on error.
-fn copyinstr(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, max: u64) c_int {
+pub fn copyinstr(pagetable: riscv.pagetable_t, dst_param: [*]u8, srcva_param: u64, max: u64) c_int {
     var got_null = false;
     var idx = max;
+    var dst = dst_param;
+    var srcva = srcva_param;
 
     while (got_null and idx > 0) {
         const va0 = riscv.PGROUNDDOWN(srcva);
@@ -428,14 +428,14 @@ fn copyinstr(pagetable: riscv.pagetable_t, dst: [*]u8, srcva: u64, max: u64) c_i
             n = idx;
         }
 
-        const p: [*]u8 = @ptrFromInt(pa0 + (srcva - va0));
+        var p: [*]u8 = @ptrFromInt(pa0 + (srcva - va0));
         while (n > 0) {
-            if (p.* == 0) {
+            if (p[0] == 0) {
                 dst[0] = 0;
                 got_null = true;
                 break;
             } else {
-                dst[0] = p.*;
+                dst[0] = p[0];
             }
             n -= 1;
             idx -= 1;

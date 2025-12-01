@@ -7,6 +7,7 @@ const proc = @import("proc.zig");
 
 extern var tickslock: spinlock.spinlock;
 extern var ticks: c_uint;
+//TODO: THIS ONE LATER
 
 var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 // extern var uservec: [*]u8;
