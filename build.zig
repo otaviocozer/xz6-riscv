@@ -340,7 +340,7 @@ pub fn build(b: *std.Build) void {
 
     if (!fs_img_exists) {
         const mkfs_step = b.addSystemCommand(&[_][]const u8{
-            "mkfs/mkfs",       "fs.img",      "README",
+            "mkfs/mkfs",       "fs.img",      "README.md",
             "user/_cat",       "user/_echo",  "user/_forktest",
             "user/_grep",      "user/_init",  "user/_kill",
             "user/_ln",        "user/_ls",    "user/_mkdir",
@@ -378,4 +378,36 @@ pub fn build(b: *std.Build) void {
 
     qemu_step.step.dependOn(b.getInstallStep());
     b.step("qemu", "run qemu").dependOn(&qemu_step.step);
+
+    //    const clean_step = b.addSystemCommand(&[_][]const u8{
+    // rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
+    // */*.o */*.d */*.asm */*.sym \
+    // $U/initcode $U/initcode.out $K/kernel fs.img \
+    // mkfs/mkfs .gdbinit \
+    //        $U/usys.S \
+    // $(UPROGS)
+    //    });
+
+    const clean_cmd = b.addSystemCommand(&[_][]const u8{
+        "rm",                "-rf",
+        "*.tex",             "*.dvi",
+        "*.idx",             "*.aux",
+        "*.log",             "*.ind",
+        "*.ilg",             "*/*.o",
+        "*/*.d",             "*/*.asm",
+        "*/*.sym",           "user/initcode",
+        "user/initcode.out", "kernel/kernel",
+        "fs.img",            "mkfs/mkfs",
+        ".gdbinit",          "user/usys.S",
+        "user/_cat",         "user/_echo",
+        "user/_forktest",    "user/_grep",
+        "user/_init",        "user/_kill",
+        "user/_ln",          "user/_ls",
+        "user/_mkdir",       "user/_rm",
+        "user/_sh",          "user/_stressfs",
+        "user/_usertests",   "user/_grind",
+        "user/_wc",          "user/_zombie",
+        ".zig-cache",
+    });
+    b.step("clean", "delete created files").dependOn(&clean_cmd.step);
 }
