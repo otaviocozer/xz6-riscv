@@ -1,7 +1,7 @@
 # xz6-riscv
 
 This project is a zig port
- from the[xv6-riscv](https://github.com/mit-pdos/xv6-riscv) project.
+from the [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) project.
 
 ## Dependencies
 
@@ -43,4 +43,4 @@ Segmentation faults happen when after some time,
 ## Learning
 
 This is a good [playlist](https://www.youtube.com/playlist?list=PLbtzT1TYeoMhTPzyTZboW_j7TPAnjv9XB)
- explaining xv6-riscv.
+explaining xv6-riscv.
