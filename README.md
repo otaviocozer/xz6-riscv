@@ -37,8 +37,8 @@ To exit qemu use `ctrl + a then x`
 
 ## Known Issues
 
-Segmentation faults happen when after some time,
- this can be seen when running `stressfs` or `usertests`.
+Segmentation faults happen after some time,
+this can be seen when running `stressfs` or `usertests`.
 
 ## Learning
 
