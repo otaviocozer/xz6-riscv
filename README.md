@@ -43,4 +43,4 @@ this can be seen when running `stressfs` or `usertests`.
 ## Learning
 
 This is a good [playlist](https://www.youtube.com/playlist?list=PLbtzT1TYeoMhTPzyTZboW_j7TPAnjv9XB)
-explaining xv6-riscv.
+to learn xv6-riscv.
