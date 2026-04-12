@@ -11,7 +11,7 @@ from the [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) project.
 
 ## Usage
 
-To run the project with qemu:''
+### To run the project with qemu
 
 ```sh
 zig build qemu
