@@ -379,35 +379,40 @@ pub fn build(b: *std.Build) void {
     qemu_step.step.dependOn(b.getInstallStep());
     b.step("qemu", "run qemu").dependOn(&qemu_step.step);
 
-    //    const clean_step = b.addSystemCommand(&[_][]const u8{
-    // rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
-    // */*.o */*.d */*.asm */*.sym \
-    // $U/initcode $U/initcode.out $K/kernel fs.img \
-    // mkfs/mkfs .gdbinit \
-    //        $U/usys.S \
-    // $(UPROGS)
-    //    });
+    const msg = b.addSystemCommand(&[_][]const u8{
+        "echo",
+        "Now run 'gdb' in another window.",
+    });
+
+    const qemu_gdb = b.addSystemCommand(&[_][]const u8{
+        "qemu-system-riscv64", "-machine",
+        "virt",                "-bios",
+        "none",                "-kernel",
+        "kernel/kernel",       "-m",
+        "128M",                "-smp",
+        "3",                   "-nographic",
+        "-global",             "virtio-mmio.force-legacy=false",
+        "-drive",              "file=fs.img,if=none,format=raw,id=x0",
+        "-device",             "virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0",
+        "-S",                  "-gdb",
+        "tcp::26000",
+    });
+    qemu_gdb.step.dependOn(b.getInstallStep());
+    qemu_gdb.step.dependOn(&msg.step);
+
+    b.step("qemu-gdb", "Run QEMU waiting for GDB").dependOn(&qemu_gdb.step);
 
     const clean_cmd = b.addSystemCommand(&[_][]const u8{
-        "rm",                "-rf",
-        "*.tex",             "*.dvi",
-        "*.idx",             "*.aux",
-        "*.log",             "*.ind",
-        "*.ilg",             "*/*.o",
-        "*/*.d",             "*/*.asm",
-        "*/*.sym",           "user/initcode",
-        "user/initcode.out", "kernel/kernel",
-        "fs.img",            "mkfs/mkfs",
-        ".gdbinit",          "user/usys.S",
-        "user/_cat",         "user/_echo",
-        "user/_forktest",    "user/_grep",
-        "user/_init",        "user/_kill",
-        "user/_ln",          "user/_ls",
-        "user/_mkdir",       "user/_rm",
-        "user/_sh",          "user/_stressfs",
-        "user/_usertests",   "user/_grind",
-        "user/_wc",          "user/_zombie",
-        ".zig-cache",
+        "sh", "-c",
+        \\rm -rf *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
+        \\*/*.o */*.d */*.asm */*.sym \
+        \\user/initcode user/initcode.out kernel/kernel fs.img mkfs/mkfs \
+        \\.gdbinit user/usys.S \
+        \\user/_cat user/_echo user/_forktest user/_grep user/_init user/_kill \
+        \\user/_ln user/_ls user/_mkdir user/_rm user/_sh user/_stressfs \
+        \\user/_usertests user/_grind user/_wc user/_zombie \
+        \\.zig-cache
     });
+
     b.step("clean", "delete created files").dependOn(&clean_cmd.step);
 }

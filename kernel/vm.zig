@@ -5,7 +5,6 @@ const proc = @import("proc.zig");
 const string = @import("string.zig");
 const printf = @import("printf.zig");
 const std = @import("std");
-//TODO: THIS ONE LATER
 
 //the kernel's page table.
 extern var kernel_pagetable: riscv.pagetable_t;

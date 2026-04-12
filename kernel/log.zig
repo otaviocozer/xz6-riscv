@@ -4,7 +4,10 @@ const spinlock = @import("spinlock.zig");
 const sleeplock = @import("sleeplock.zig");
 const fs = @import("fs.zig");
 const buf = @import("buf.zig");
-//TODO: THIS ONE LATER
+const printf = @import("printf.zig");
+const bio = @import("bio.zig");
+const string = @import("string.zig");
+const proc = @import("proc.zig");
 
 // Simple logging that allows concurrent FS system calls.
 //
@@ -37,7 +40,7 @@ const logheader = extern struct {
 };
 
 const log_t = extern struct {
-    lock: spinlock.SpinLock,
+    lock: spinlock.spinlock,
     start: c_int,
     size: c_int,
     outstanding: c_int, // how many FS sys calls are executing.
@@ -48,32 +51,137 @@ const log_t = extern struct {
 
 extern var log: log_t;
 
-pub extern fn initlog(dev: c_int, sb: *fs.superblock) void;
+pub fn initlog(dev: c_int, sb: *fs.superblock) void {
+    if (@sizeOf(logheader) >= fs.BSIZE) {
+        printf.panic("initlog: too big logheader");
+    }
+
+    spinlock.initlock(&log.lock, "log");
+    log.start = @intCast(sb.logstart);
+    log.size = @intCast(sb.nlog);
+    log.dev = dev;
+    recover_from_log();
+}
 
 // Copy committed blocks from log to their home location
-extern fn install_trans(recovering: c_int) void;
+fn install_trans(recovering: c_int) void {
+    for (0..@intCast(log.lh.n)) |tail| {
+        const c_int_tail: c_int = @intCast(tail);
+        const lbuf = bio.bread(@intCast(log.dev), @intCast(log.start + c_int_tail + 1)); // read log block
+        const dbuf = bio.bread(@intCast(log.dev), @intCast(log.lh.block[tail])); // read dst
+        _ = string.memmove(@alignCast(@ptrCast(&dbuf.data)), @alignCast(@ptrCast(&lbuf.data)), fs.BSIZE); // copy block to dst
+        bio.bwrite(dbuf); // write dst to disk
+        if (recovering == 0) {
+            bio.bunpin(dbuf);
+        }
+        bio.brelse(lbuf);
+        bio.brelse(dbuf);
+    }
+}
 
 // Read the log header from disk into the in-memory log header
-extern fn read_head() void;
+fn read_head() void {
+    const buff = bio.bread(@intCast(log.dev), @intCast(log.start));
+    const lh: *logheader = @alignCast(@ptrCast(&buff.data));
+    log.lh.n = lh.n;
+    for (0..@intCast(log.lh.n)) |i| {
+        log.lh.block[i] = lh.block[i];
+    }
+    bio.brelse(buff);
+}
 
 // Write in-memory log header to disk.
 // This is the true point at which the
 // current transaction commits.
-extern fn write_head() void;
+fn write_head() void {
+    const buff = bio.bread(@intCast(log.dev), @intCast(log.start));
+    const hb: *logheader = @alignCast(@ptrCast(&buff.data));
+    hb.n = log.lh.n;
+    for (0..@intCast(log.lh.n)) |i| {
+        hb.block[i] = log.lh.block[i];
+    }
+    bio.bwrite(buff);
+    bio.brelse(buff);
+}
 
-extern fn recover_from_log() void;
+fn recover_from_log() void {
+    read_head();
+    install_trans(1); // if committed, copy from log to disk
+    log.lh.n = 0;
+    write_head(); // clear the log
+}
 
 // called at the start of each FS system call.
-pub extern fn begin_op() void;
+pub fn begin_op() void {
+    spinlock.acquire(&log.lock);
+    while (true) {
+        if (log.committing != 0) {
+            proc.sleep(&log, &log.lock);
+        } else if (log.lh.n + (log.outstanding + 1) * param.MAXOPBLOCKS > param.LOGSIZE) {
+            // this op might exhaust log space; wait for commit.
+            proc.sleep(&log, &log.lock);
+        } else {
+            log.outstanding += 1;
+            spinlock.release(&log.lock);
+            break;
+        }
+    }
+}
 
 // called at the end of each FS system call.
 // commits if this was the last outstanding operation.
-pub extern fn end_op() void;
+pub fn end_op() void {
+    var do_commit = false;
+
+    spinlock.acquire(&log.lock);
+    log.outstanding -= 1;
+    if (log.committing != 0) {
+        printf.panic("log.committing");
+    }
+    if (log.outstanding == 0) {
+        do_commit = true;
+        log.committing = 1;
+    } else {
+        // begin_op() may be waiting for log space,
+        // and decrementing log.outstanding has decreased
+        // the amount of reserved space.
+        proc.wakeup(&log);
+    }
+    spinlock.release(&log.lock);
+
+    if (do_commit) {
+        // call commit w/o holding locks, since not allowed
+        // to sleep with locks.
+        commit();
+        spinlock.acquire(&log.lock);
+        log.committing = 0;
+        proc.wakeup(&log);
+        spinlock.release(&log.lock);
+    }
+}
 
 // Copy modified blocks from cache to log.
-extern fn write_log() void;
+fn write_log() void {
+    for (0..@intCast(log.lh.n)) |tail| {
+        const cint_tail: c_int = @intCast(tail);
+        const to = bio.bread(@intCast(log.dev), @intCast(log.start + cint_tail + 1)); // log block
+        const from = bio.bread(@intCast(log.dev), @intCast(log.lh.block[tail])); // cache block
+        _ = string.memmove(@alignCast(@ptrCast(&to.data)), @alignCast(@ptrCast(&from.data)), fs.BSIZE);
+        bio.bwrite(to); // write the log
+        bio.brelse(from);
+        bio.brelse(to);
+    }
+}
 
-extern fn commit() void;
+fn commit() void {
+    if (log.lh.n > 0) {
+        write_log(); // Write modified blocks from cache to log
+        write_head(); // Write header to disk -- the real commit
+        install_trans(0); // Now install writes to home locations
+        log.lh.n = 0;
+        write_head(); // Erase the transaction from the log
+    }
+}
 
 // Caller has modified b->data and is done with the buffer.
 // Record the block number and pin in the cache by increasing refcnt.
@@ -84,4 +192,26 @@ extern fn commit() void;
 //   modify bp->data[]
 //   log_write(bp)
 //   brelse(bp)
-pub extern fn log_write(b: *buf.buf) void;
+pub fn log_write(b: *buf.buf) void {
+    spinlock.acquire(&log.lock);
+    if (log.lh.n >= param.LOGSIZE or log.lh.n >= log.size - 1) {
+        printf.panic("too big a transaction");
+    }
+    if (log.outstanding < 1) {
+        printf.panic("log_write outside of trans");
+    }
+
+    var last_i: usize = 0;
+    for (0..@intCast(log.lh.n)) |i| {
+        last_i = i;
+        if (log.lh.block[i] == b.blockno) { // log absorption
+            break;
+        }
+    }
+    log.lh.block[last_i] = @intCast(b.blockno);
+    if (last_i == log.lh.n) { // Add new block to log?
+        bio.bpin(b);
+        log.lh.n += 1;
+    }
+    spinlock.release(&log.lock);
+}
