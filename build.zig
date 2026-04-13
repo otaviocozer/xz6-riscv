@@ -407,7 +407,7 @@ pub fn build(b: *std.Build) void {
         \\rm -rf *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
         \\*/*.o */*.d */*.asm */*.sym \
         \\user/initcode user/initcode.out kernel/kernel fs.img mkfs/mkfs \
-        \\.gdbinit user/usys.S \
+        \\user/usys.S \
         \\user/_cat user/_echo user/_forktest user/_grep user/_init user/_kill \
         \\user/_ln user/_ls user/_mkdir user/_rm user/_sh user/_stressfs \
         \\user/_usertests user/_grind user/_wc user/_zombie \
