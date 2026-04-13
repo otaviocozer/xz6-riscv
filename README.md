@@ -44,3 +44,8 @@ this can be seen when running `stressfs` or `usertests`.
 
 This is a good [playlist](https://www.youtube.com/playlist?list=PLbtzT1TYeoMhTPzyTZboW_j7TPAnjv9XB)
 to learn xv6-riscv.
+
+## Check out v0
+
+If you want to try to port xv6 ourself, or you want to know how I was able to
+add zig to an existing C codebase, checkout branch [v0](https://github.com/otaviocozer/xz6-riscv/tree/v0).
