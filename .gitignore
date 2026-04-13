@@ -14,7 +14,6 @@ kernelmemfs
 mkfs
 kernel/kernel
 user/usys.S
-.gdbinit
 .cache
 .zig-cache
 zig-out
