@@ -109,32 +109,37 @@ extern fn sys_link() u64;
 extern fn sys_mkdir() u64;
 extern fn sys_close() u64;
 
-const syscalls = [_]fn () u64{
-    sys_fork, // SYS_fork
-    sys_exit, // SYS_exit
-    sys_wait, // SYS_wait
-    sys_pipe, // SYS_pipe
-    sys_read, // SYS_read
-    sys_kill, // SYS_kill
-    sys_exec, // SYS_exec
-    sys_fstat, // SYS_fstat
-    sys_chdir, // SYS_chdir
-    sys_dup, // SYS_dup
-    sys_getpid, // SYS_getpid
-    sys_sbrk, // SYS_sbrk
-    sys_sleep, // SYS_sleep
-    sys_uptime, // SYS_uptime
-    sys_open, // SYS_open
-    sys_write, // SYS_write
-    sys_mknod, // SYS_mknod
-    sys_unlink, // SYS_unlink
-    sys_link, // SYS_link
-    sys_mkdir, // SYS_mkdir
-    sys_close, // SYS_close
+fn sys_stub() callconv(.c) u64 {
+    return 0;
+}
+
+const syscalls = [_]*const fn () callconv(.c) u64{
+    &sys_stub, //NOTE: needed because C code uses designted initializer starting on one
+    &sys_fork, // SYS_fork
+    &sys_exit, // SYS_exit
+    &sys_wait, // SYS_wait
+    &sys_pipe, // SYS_pipe
+    &sys_read, // SYS_read
+    &sys_kill, // SYS_kill
+    &sys_exec, // SYS_exec
+    &sys_fstat, // SYS_fstat
+    &sys_chdir, // SYS_chdir
+    &sys_dup, // SYS_dup
+    &sys_getpid, // SYS_getpid
+    &sys_sbrk, // SYS_sbrk
+    &sys_sleep, // SYS_sleep
+    &sys_uptime, // SYS_uptime
+    &sys_open, // SYS_open
+    &sys_write, // SYS_write
+    &sys_mknod, // SYS_mknod
+    &sys_unlink, // SYS_unlink
+    &sys_link, // SYS_link
+    &sys_mkdir, // SYS_mkdir
+    &sys_close, // SYS_close
 };
 
 // Main syscall handler function
-fn syscall() void {
+pub fn syscall() void {
     const p = proc.myproc().?;
     const num = p.trapframe.?.a7;
     if (num > 0 and num < syscalls.len) {
@@ -142,7 +147,7 @@ fn syscall() void {
         // and store its return value in p->trapframe->a0
         p.trapframe.?.a0 = syscalls[num]();
     } else {
-        printf.printf("%d %s: unknown sys call %d\n", p.pid, p.name, num);
+        _ = printf.printf("%d %s: unknown sys call %d\n", .{ p.pid, p.name, num });
         p.trapframe.?.a0 = std.math.maxInt(u64);
     }
 }

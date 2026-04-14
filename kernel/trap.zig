@@ -66,7 +66,6 @@ fn usertrap() void {
         riscv.intr_on();
 
         syscall.syscall();
-        // } else if((which_dev = devintr()) != 0){
     } else {
         which_dev = devintr();
         if (which_dev != 0) {
@@ -136,7 +135,7 @@ pub fn usertrapret() void {
     // switches to the user page table, restores user registers,
     // and switches to user mode with sret.
     const trampoline_userret = memlayout.TRAMPOLINE + (userret_u64 - trampoline_u64);
-    const trampoline_userret_func: *const fn (u64) callconv(.C) void = @ptrFromInt(trampoline_userret);
+    const trampoline_userret_func: *const fn (u64) callconv(.c) void = @ptrFromInt(trampoline_userret);
     trampoline_userret_func(satp);
 }
 

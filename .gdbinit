@@ -4,4 +4,3 @@ target remote 127.0.0.1:26000
 symbol-file kernel/kernel
 set disassemble-next-line auto
 set riscv use-compressed-breakpoints yes
-break kernel/trap.zig:106
