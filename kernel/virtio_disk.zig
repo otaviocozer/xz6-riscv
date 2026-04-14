@@ -343,7 +343,7 @@ pub fn virtio_disk_intr() void {
     // the device increments disk.used->idx when it
     // adds an entry to the used ring.
 
-    while (disk.used_idx != disk.used.?[0].idx) {
+    while (disk.used_idx != disk.used.?.idx) {
         fullBarrier();
         const id = disk.used.?.ring[disk.used_idx % virtio.NUM].id;
 
