@@ -5,7 +5,7 @@ pub const ELF_MAGIC: u32 = 0x464C457F; // "\x7FELF" in little endian
 // File header
 pub const elfhdr = extern struct {
     magic: c_uint, // must equal ELF_MAGIC
-    elf: c_char[12],
+    elf: [12]c_char,
     type: c_ushort,
     machine: c_ushort,
     version: c_uint,

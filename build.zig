@@ -90,10 +90,22 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("kernel/main.zig"),
         .code_model = .medium,
     });
-    const install_main_zig = b.addInstallArtifact(start_zig, .{
+    const install_main_zig = b.addInstallArtifact(main_zig, .{
         .dest_dir = .{ .override = .{ .custom = "../kernel" } },
     });
     b.getInstallStep().dependOn(&install_main_zig.step);
+
+    const exec_zig = b.addObject(.{
+        .name = "exec",
+        .target = target,
+        .optimize = kernel_optimize,
+        .root_source_file = b.path("kernel/exec.zig"),
+        .code_model = .medium,
+    });
+    const install_exec_zig = b.addInstallArtifact(exec_zig, .{
+        .dest_dir = .{ .override = .{ .custom = "../kernel" } },
+    });
+    b.getInstallStep().dependOn(&install_exec_zig.step);
 
     const kernel_filenames = comptime [_][]const u8{
         "spinlock", //TODO: remove .h and .c later
@@ -106,7 +118,7 @@ pub fn build(b: *std.Build) void {
         "sleeplock",
         "file",
         "pipe",
-        "exec",
+        // "exec",
         "sysfile",
         "plic",
         "virtio_disk",
@@ -170,6 +182,7 @@ pub fn build(b: *std.Build) void {
     }
     kernel_obj.addObject(start_zig);
     kernel_obj.addObject(main_zig);
+    kernel_obj.addObject(exec_zig);
     b.getInstallStep().dependOn(&install_kernel.step);
 
     const ULIB = b.addModule("ULIB", .{});

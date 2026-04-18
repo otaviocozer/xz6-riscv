@@ -21,15 +21,15 @@ pub fn flags2perm(flags: c_int) c_int {
 }
 
 // Execute a program
-fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
+pub export fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
     var sz: u64 = 0;
     var sp: u64 = 0;
     var stackbase: u64 = 0;
     var ustack: [param.MAXARG]u64 = undefined;
     var elf: elf_module.elfhdr = undefined;
     var ph: elf_module.proghdr = undefined;
-    var oldpagetable: ?*riscv.pagetable_t = null;
-    var pagetable: ?*riscv.pagetable_t = null;
+    var oldpagetable: ?riscv.pagetable_t = null;
+    var pagetable: ?riscv.pagetable_t = null;
     var p = proc.myproc().?;
     var ip: ?*file.inode = null;
     _ = bad: {
@@ -42,7 +42,8 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
         fs.ilock(ip);
 
         // Check ELF header
-        if (fs.readi(ip.?, 0, @ptrFromInt(&elf), 0, @sizeOf(@typeInfo(elf))) != @sizeOf(@typeInfo(elf))) {
+        const size_elf = @sizeOf(@TypeOf(elf));
+        if (fs.readi(ip.?, 0, @intFromPtr(&elf), 0, size_elf) != size_elf) {
             break :bad;
         }
 
@@ -53,14 +54,15 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
         pagetable = proc.proc_pagetable(p) orelse break :bad;
 
         // Load program into memory.
-        var i = 0;
-        var off = elf.phoff;
+        var i: c_ushort = 0;
+        var off: c_uint = @intCast(elf.phoff);
         const off_inc = @sizeOf(@TypeOf(ph));
         while (i < elf.phnum) : ({
             i += 1;
             off += off_inc;
         }) {
-            if (fs.readi(ip.?, 0, @ptrFromInt(&ph), off, @sizeOf(@typeInfo(ph))) != @sizeOf(@typeInfo(ph))) {
+            const ph_size = @sizeOf(@TypeOf(ph));
+            if (fs.readi(ip.?, 0, @intFromPtr(&ph), off, ph_size) != ph_size) {
                 break :bad;
             }
             if (ph.type != elf_module.ELF_PROG_LOAD) {
@@ -75,9 +77,12 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
             if (ph.vaddr % riscv.PGSIZE != 0) {
                 break :bad;
             }
-            sz = vm.uvmalloc(pagetable.?, sz, ph.vaddr + ph.memsz, flags2perm(ph.flags)) orelse
+            sz = vm.uvmalloc(pagetable.?, sz, ph.vaddr + ph.memsz, flags2perm(@intCast(ph.flags)));
+            if (sz == 0) {
                 break :bad;
-            if (loadseg(pagetable.?, ph.vaddr, ip.?, ph.off, ph.filesz) < 0) {
+            }
+
+            if (loadseg(pagetable.?, ph.vaddr, ip.?, @intCast(ph.off), @intCast(ph.filesz)) < 0) {
                 break :bad;
             }
         }
@@ -93,25 +98,28 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
         // Make the first inaccessible as a stack guard.
         // Use the rest as the user stack.
         sz = riscv.PGROUNDUP(sz);
-        const sz1 = vm.uvmalloc(pagetable.?, sz, sz + (param.USERSTACK + 1) * riscv.PGSIZE, riscv.PTE_W) orelse
+        const sz1 = vm.uvmalloc(pagetable.?, sz, sz + (param.USERSTACK + 1) * riscv.PGSIZE, riscv.PTE_W);
+        if (sz1 == 0) {
             break :bad;
+        }
+
         sz = sz1;
         vm.uvmclear(pagetable.?, sz - (param.USERSTACK + 1) * riscv.PGSIZE);
         sp = sz;
         stackbase = sp - param.USERSTACK * riscv.PGSIZE;
 
         // Push argument strings, prepare rest of stack in ustack.
-        var argc = 0;
-        while (argv[argc] != 0) : (argc += 1) {
+        var argc: usize = 0;
+        while (argv[argc][0] != 0) : (argc += 1) {
             if (argc >= param.MAXARG) {
                 break :bad;
             }
-            sp -= string.strlen(argv[argc]) + 1;
+            sp -= @intCast(string.strlen(argv[argc]) + 1);
             sp -= sp % 16; // riscv sp must be 16-byte aligned
             if (sp < stackbase) {
                 break :bad;
             }
-            if (vm.copyout(pagetable.?, sp, argv[argc], string.strlen(argv[argc]) + 1) < 0) {
+            if (vm.copyout(pagetable.?, sp, argv[argc], @intCast(string.strlen(argv[argc]) + 1)) < 0) {
                 break :bad;
             }
             ustack[argc] = sp;
@@ -131,27 +139,27 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
         // arguments to user main(argc, argv)
         // argc is returned via the system call return
         // value, which goes in a0.
-        p.trapframe.a1 = sp;
+        p.trapframe.?.a1 = sp;
 
         // Save program name for debugging.
         var last = path;
         var s = path;
         while (s[0] != 0) : (s += 1) {
-            if (s.* == '/') {
+            if (s[0] == '/') {
                 last = s + 1;
             }
         }
-        string.safestrcpy(p.name, last, @sizeOf(p.name));
+        _ = string.safestrcpy(&p.name, last, p.name.len);
 
         // Commit to the user image.
         oldpagetable = p.pagetable;
         p.pagetable = pagetable.?;
         p.sz = sz;
-        p.trapframe.epc = elf.entry; // initial program counter = main
-        p.trapframe.sp = sp; // initial stack pointer
-        proc.proc_freepagetable(oldpagetable, oldsz);
+        p.trapframe.?.epc = elf.entry; // initial program counter = main
+        p.trapframe.?.sp = sp; // initial stack pointer
+        proc.proc_freepagetable(oldpagetable.?, oldsz);
 
-        return argc; // this ends up in a0, the first argument to main(argc, argv)
+        return @intCast(argc); // this ends up in a0, the first argument to main(argc, argv)
 
     };
     if (pagetable != null) {
@@ -167,7 +175,7 @@ fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
 // Static function declaration (would be internal to this module)
 fn loadseg(pagetable: riscv.pagetable_t, va: u64, ip: *file.inode, offset: c_uint, sz: c_uint) c_int {
     var i: c_uint = 0;
-    var n = 0;
+    var n: c_uint = 0;
     while (i < sz) : (i += riscv.PGSIZE) {
         const pa = vm.walkaddr(pagetable, va + i);
         if (pa == 0) {

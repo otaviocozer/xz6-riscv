@@ -11,6 +11,7 @@ const bio = @import("bio.zig");
 const fs = @import("fs.zig");
 const file = @import("file.zig");
 const virtio_disk = @import("virtio_disk.zig");
+const exec = @import("exec.zig");
 
 var started: bool = false;
 

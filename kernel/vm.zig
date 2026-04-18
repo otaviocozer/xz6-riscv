@@ -111,7 +111,7 @@ fn walk(pagetable_param: riscv.pagetable_t, va: u64, alloc: c_int) ?*riscv.pte_t
 // Look up a virtual address, return the physical address,
 // or 0 if not mapped.
 // Can only be used to look up user pages.
-fn walkaddr(pagetable: riscv.pagetable_t, va: u64) u64 {
+pub fn walkaddr(pagetable: riscv.pagetable_t, va: u64) u64 {
     if (va >= riscv.MAXVA) {
         return 0;
     }
@@ -344,7 +344,7 @@ pub fn uvmcopy(old: riscv.pagetable_t, new: riscv.pagetable_t, sz: u64) c_int {
 
 // mark a PTE invalid for user access.
 // used by exec for the user stack guard page.
-fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void {
+pub fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void {
     const pte = walk(pagetable, va, 0) orelse {
         printf.panic("uvmclear");
     };

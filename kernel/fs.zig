@@ -498,7 +498,7 @@ fn stati(ip: *file.inode, st: *stat.stat) void {
 // Caller must hold ip->lock.
 // If user_dst==1, then dst is a user virtual address;
 // otherwise, dst is a kernel address.
-fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint, n: c_uint) c_int {
+pub fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint, n: c_uint) c_int {
     var off: i64 = off_param;
     if (off > ip.size or off + n < off) {
         return 0;
