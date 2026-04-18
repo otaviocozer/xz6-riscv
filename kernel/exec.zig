@@ -21,7 +21,7 @@ pub fn flags2perm(flags: c_int) c_int {
 }
 
 // Execute a program
-pub export fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
+pub export fn exec(path: [*:0]u8, argv: [*]?[*:0]u8) c_int {
     var sz: u64 = 0;
     var sp: u64 = 0;
     var stackbase: u64 = 0;
@@ -110,16 +110,16 @@ pub export fn exec(path: [*:0]u8, argv: [*][*:0]u8) c_int {
 
         // Push argument strings, prepare rest of stack in ustack.
         var argc: usize = 0;
-        while (argv[argc][0] != 0) : (argc += 1) {
+        while (argv[argc] != null) : (argc += 1) {
             if (argc >= param.MAXARG) {
                 break :bad;
             }
-            sp -= @intCast(string.strlen(argv[argc]) + 1);
+            sp -= @intCast(string.strlen(argv[argc].?) + 1);
             sp -= sp % 16; // riscv sp must be 16-byte aligned
             if (sp < stackbase) {
                 break :bad;
             }
-            if (vm.copyout(pagetable.?, sp, argv[argc], @intCast(string.strlen(argv[argc]) + 1)) < 0) {
+            if (vm.copyout(pagetable.?, sp, argv[argc].?, @intCast(string.strlen(argv[argc].?) + 1)) < 0) {
                 break :bad;
             }
             ustack[argc] = sp;

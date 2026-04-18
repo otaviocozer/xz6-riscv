@@ -3,6 +3,7 @@ const vm = @import("vm.zig");
 const string = @import("string.zig");
 const printf = @import("printf.zig");
 const std = @import("std");
+const sysfile = @import("sysfile.zig");
 
 // System call numbers
 const SYS_fork = 1;
@@ -41,7 +42,7 @@ pub fn fetchaddr(addr: u64, ip: *u64) c_int {
 
 // Fetch the nul-terminated string at addr from the current process.
 // Returns length of string, not including nul, or -1 for error.
-fn fetchstr(addr: u64, buf: [*]u8, max: c_int) c_int {
+pub fn fetchstr(addr: u64, buf: [*]u8, max: c_int) c_int {
     const p = proc.myproc().?;
     if (vm.copyinstr(p.pagetable.?, buf, addr, @intCast(max)) < 0) {
         return -1;
@@ -74,14 +75,14 @@ fn argint(n: c_int, ip: *c_int) void {
 // Doesn't check for legality, since
 // copyin/copyout will do that.
 pub fn argaddr(n: c_int, ip: *u64) void {
-    ip.* = @ptrCast(argraw(n));
+    ip.* = argraw(n);
 }
 
 // Fetch the nth word-sized system call argument as a null-terminated string.
 // Copies into buf, at most max.
 // Returns string length if OK (including nul), -1 if error.
-fn argstr(n: c_int, buf: [*]u8, max: c_int) c_int {
-    const addr: *u64 = 0;
+pub fn argstr(n: c_int, buf: [*]u8, max: c_int) c_int {
+    var addr: u64 = 0;
     argaddr(n, &addr);
     return fetchstr(addr, buf, max);
 }
@@ -121,7 +122,7 @@ const syscalls = [_]*const fn () callconv(.c) u64{
     &sys_pipe, // SYS_pipe
     &sys_read, // SYS_read
     &sys_kill, // SYS_kill
-    &sys_exec, // SYS_exec
+    &sysfile.sys_exec, // SYS_exec
     &sys_fstat, // SYS_fstat
     &sys_chdir, // SYS_chdir
     &sys_dup, // SYS_dup

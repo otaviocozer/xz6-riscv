@@ -455,54 +455,58 @@ pub fn sys_chdir() u64 {
     return 0;
 }
 
-pub fn sys_exec() u64 {
-    const path: [param.MAXPATH]u8 = undefined;
-    var argv: [param.MAXARG][*:0]u8 = undefined;
-    var i: c_int = 0;
+pub fn sys_exec() callconv(.c) u64 {
+    var path: [param.MAXPATH:0]u8 = undefined;
+    var argv: [param.MAXARG]?[*:0]u8 = undefined;
+    var i: usize = 0;
     var uargv: u64 = 0;
     var uarg: u64 = 0;
 
     syscall.argaddr(1, &uargv);
-    if (syscall.argstr(0, path, param.MAXPATH) < 0) {
-        return -1;
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
+        return std.math.maxInt(u64);
     }
     bad: {
-        string.memset(argv, 0, @sizeOf(@TypeOf(argv)));
+        _ = string.memset(@ptrCast(@alignCast(&argv)), 0, @sizeOf(@TypeOf(argv)));
         while (true) {
             if (i >= defs.NELEM(argv)) {
                 break :bad;
             }
-            if (syscall.fetchaddr(uargv + @sizeOf(u64) * i, @intFromPtr(&uarg) < 0)) {
+            const u64_helper: u64 = @intCast(@sizeOf(u64) * i);
+            if (syscall.fetchaddr(uargv + u64_helper, &uarg) < 0) {
                 break :bad;
             }
             if (uarg == 0) {
-                argv[i] = 0;
+                argv[i] = null;
                 break;
             }
-            argv[i] = kalloc.kalloc();
-            if (argv[i] == 0) {
+            const k = kalloc.kalloc();
+            if (k == null) {
                 break :bad;
+            } else {
+                argv[i] = @ptrCast(@alignCast(k.?));
             }
-            if (string.fetchstr(uarg, argv[i], riscv.PGSIZE) < 0) {
+
+            if (syscall.fetchstr(uarg, argv[i].?, riscv.PGSIZE) < 0) {
                 break :bad;
             }
             i += 1;
         }
 
-        const ret = exec.exec(path, argv);
+        const ret = exec.exec(&path, argv[0..].ptr);
 
         while (i < defs.NELEM(argv) and argv[i] != null) {
-            kalloc.kfree(argv[i]);
+            kalloc.kfree(argv[i].?);
             i += 1;
         }
-        return ret;
+        return @intCast(ret);
     }
 
     while (i < defs.NELEM(argv) and argv[i] != null) {
-        kalloc.kfree(argv[i]);
+        kalloc.kfree(argv[i].?);
         i += 1;
     }
-    return -1;
+    return std.math.maxInt(u64);
 }
 
 pub fn sys_pipe() u64 {

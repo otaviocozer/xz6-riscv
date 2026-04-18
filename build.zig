@@ -182,7 +182,7 @@ pub fn build(b: *std.Build) void {
     }
     kernel_obj.addObject(start_zig);
     kernel_obj.addObject(main_zig);
-    kernel_obj.addObject(exec_zig);
+    // kernel_obj.addObject(exec_zig);
     b.getInstallStep().dependOn(&install_kernel.step);
 
     const ULIB = b.addModule("ULIB", .{});
