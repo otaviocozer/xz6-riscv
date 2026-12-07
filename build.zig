@@ -103,7 +103,6 @@ pub fn build(b: *std.Build) void {
         "fs",
         "log",
         "file",
-        "pipe",
         "sysfile",
         "printf",
     };

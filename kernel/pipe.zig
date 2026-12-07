@@ -16,9 +16,9 @@ pub const pipe = extern struct {
     writeopen: i32, // write fd is still open
 };
 
-pub fn pipealloc(f0: *?*file.file, f1: *?*file.file) c_int {
+pub export fn pipealloc(f0: *?*file.file, f1: *?*file.file) c_int {
     // struct pipe *pi;
-    const maybe_pi: ?*pipe = null;
+    var maybe_pi: ?*pipe = null;
 
     f0.* = null;
     f1.* = null;
@@ -42,14 +42,14 @@ pub fn pipealloc(f0: *?*file.file, f1: *?*file.file) c_int {
         pi.nwrite = 0;
         pi.nread = 0;
         spinlock.initlock(&pi.lock, "pipe");
-        f0.*.type = .FD_PIPE;
-        f0.*.readable = 1;
-        f0.*.writable = 0;
-        f0.*.pipe = pi;
-        f1.*.type = .FD_PIPE;
-        f1.*.readable = 0;
-        f1.*.writable = 1;
-        f1.*.pipe = pi;
+        f0.*.?.type = .FD_PIPE;
+        f0.*.?.readable = 1;
+        f0.*.?.writable = 0;
+        f0.*.?.pipe = pi;
+        f1.*.?.type = .FD_PIPE;
+        f1.*.?.readable = 0;
+        f1.*.?.writable = 1;
+        f1.*.?.pipe = pi;
         return 0;
     };
 
@@ -65,7 +65,7 @@ pub fn pipealloc(f0: *?*file.file, f1: *?*file.file) c_int {
     return -1;
 }
 
-pub fn pipeclose(pi: *pipe, writable: c_int) void {
+pub export fn pipeclose(pi: *pipe, writable: c_int) void {
     spinlock.acquire(&pi.lock);
     if (writable != 0) {
         pi.writeopen = 0;
@@ -80,13 +80,13 @@ pub fn pipeclose(pi: *pipe, writable: c_int) void {
     } else spinlock.release(&pi.lock);
 }
 
-pub fn pipewrite(pi: *pipe, addr: u64, n: c_int) c_int {
-    var i: c_int = 0;
+pub export fn pipewrite(pi: *pipe, addr: u64, n: c_int) c_int {
+    var i: u64 = 0;
     const pr = proc.myproc().?;
 
     spinlock.acquire(&pi.lock);
     while (i < n) {
-        if (pi.readopen == 0 or proc.killed(pr)) {
+        if (pi.readopen == 0 or proc.killed(pr) != 0) {
             spinlock.release(&pi.lock);
             return -1;
         }
@@ -95,7 +95,7 @@ pub fn pipewrite(pi: *pipe, addr: u64, n: c_int) c_int {
             proc.sleep(&pi.nwrite, &pi.lock);
         } else {
             var ch: u8 = undefined;
-            if (vm.copyin(pr.pagetable, @alignCast(@ptrCast(&ch)), addr + i, 1) == -1) {
+            if (vm.copyin(pr.pagetable.?, @alignCast(@ptrCast(&ch)), addr + i, 1) == -1) {
                 break;
             }
             pi.data[pi.nwrite % PIPESIZE] = ch;
@@ -106,17 +106,17 @@ pub fn pipewrite(pi: *pipe, addr: u64, n: c_int) c_int {
     proc.wakeup(&pi.nread);
     spinlock.release(&pi.lock);
 
-    return i;
+    return @intCast(i);
 }
 
-pub fn piperead(pi: *pipe, addr: u64, n: c_int) c_int {
-    var i: c_int = 0;
+pub export fn piperead(pi: *pipe, addr: u64, n: c_int) c_int {
+    var i: u64 = 0;
     const pr = proc.myproc().?;
     var ch: u8 = 0;
 
     spinlock.acquire(&pi.lock);
-    while (pi.nread == pi.nwrite and pi.writeopen) { //DOC: pipe-empty
-        if (proc.killed(pr)) {
+    while (pi.nread == pi.nwrite and pi.writeopen != 0) { //DOC: pipe-empty
+        if (proc.killed(pr) != 0) {
             spinlock.release(&pi.lock);
             return -1;
         }
@@ -128,12 +128,12 @@ pub fn piperead(pi: *pipe, addr: u64, n: c_int) c_int {
         }
         ch = pi.data[pi.nread % PIPESIZE];
         pi.nread += 1;
-        if (vm.copyout(pr.pagetable, addr + i, @alignCast(@ptrCast(&ch)), 1) == -1) {
+        if (vm.copyout(pr.pagetable.?, addr + i, @alignCast(@ptrCast(&ch)), 1) == -1) {
             break;
         }
         i += 1;
     }
     proc.wakeup(&pi.nwrite); //DOC: piperead-wakeup
     spinlock.release(&pi.lock);
-    return i;
+    return @intCast(i);
 }

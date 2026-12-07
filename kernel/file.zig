@@ -73,7 +73,7 @@ pub fn fileinit() void {
 // Allocate a file structure.
 pub fn filealloc() ?*file {
     spinlock.acquire(&ftable.lock);
-    for (ftable.file) |f| {
+    for (&ftable.file) |*f| {
         if (f.ref == 0) {
             f.ref = 1;
             spinlock.release(&ftable.lock);
@@ -81,7 +81,7 @@ pub fn filealloc() ?*file {
         }
     }
     spinlock.release(&ftable.lock);
-    return 0;
+    return null;
 }
 
 // Increment ref count for file f.
