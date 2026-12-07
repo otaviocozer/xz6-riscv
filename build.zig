@@ -96,22 +96,21 @@ pub fn build(b: *std.Build) void {
     });
     b.getInstallStep().dependOn(&install_main_zig.step);
 
-    const exec_zig = b.addObject(.{
-        .name = "exec",
-        .target = target,
-        .optimize = kernel_optimize,
-        .root_source_file = b.path("kernel/exec.zig"),
-        .code_model = .medium,
-    });
-    const install_exec_zig = b.addInstallArtifact(exec_zig, .{
-        .dest_dir = .{ .override = .{ .custom = "../kernel" } },
-    });
-    b.getInstallStep().dependOn(&install_exec_zig.step);
+    // const exec_zig = b.addObject(.{
+    //     .name = "exec",
+    //     .target = target,
+    //     .optimize = kernel_optimize,
+    //     .root_source_file = b.path("kernel/exec.zig"),
+    //     .code_model = .medium,
+    // });
+    // const install_exec_zig = b.addInstallArtifact(exec_zig, .{
+    //     .dest_dir = .{ .override = .{ .custom = "../kernel" } },
+    // });
+    // b.getInstallStep().dependOn(&install_exec_zig.step);
 
     const kernel_filenames = comptime [_][]const u8{
         "spinlock", //TODO: remove .h and .c later
         "vm",
-        // "trap",
         "syscall",
         "sysproc",
         "fs",
@@ -119,7 +118,6 @@ pub fn build(b: *std.Build) void {
         "sleeplock",
         "file",
         "pipe",
-        // "exec",
         "sysfile",
         "plic",
         "virtio_disk",

@@ -142,9 +142,12 @@ pub export var wait_lock: spinlock.spinlock = undefined;
 // guard page.
 pub export fn proc_mapstacks(kpgtbl: riscv.pagetable_t) void {
     for (0..param.NPROC) |i| {
-        const pa = kalloc.kalloc() orelse printf.panic("kalloc");
         const va = memlayout.KSTACK(i);
-        vm.kvmmap(kpgtbl, va, @intFromPtr(pa), riscv.PGSIZE, riscv.PTE_R | riscv.PTE_W);
+        // kalloc pages aren't physically contiguous, so map each one.
+        for (0..param.KSTACK_PAGES) |j| {
+            const pa = kalloc.kalloc() orelse printf.panic("kalloc");
+            vm.kvmmap(kpgtbl, va + j * riscv.PGSIZE, @intFromPtr(pa), riscv.PGSIZE, riscv.PTE_R | riscv.PTE_W);
+        }
     }
 }
 
@@ -239,7 +242,7 @@ fn allocproc() ?*proc_t {
 
     p.context = .{};
     p.context.ra = @intFromPtr(&forkret);
-    p.context.sp = p.kstack + riscv.PGSIZE;
+    p.context.sp = p.kstack + param.KSTACK_PAGES * riscv.PGSIZE;
 
     return p;
 }

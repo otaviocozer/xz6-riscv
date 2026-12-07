@@ -16,6 +16,7 @@
 // PHYSTOP -- end RAM used by the kernel
 
 const riscv = @import("riscv.zig");
+const param = @import("param.zig");
 
 // qemu puts UART registers here in physical memory.
 pub const UART0: usize = 0x10000000;
@@ -50,9 +51,10 @@ pub const PHYSTOP: usize = KERNBASE + 128 * 1024 * 1024;
 pub const TRAMPOLINE: usize = riscv.MAXVA - riscv.PGSIZE;
 
 // map kernel stacks beneath the trampoline,
-// each surrounded by invalid guard pages.
+// each KSTACK_PAGES long with an invalid guard page below it.
+// KSTACK(p) is the lowest address of process p's stack.
 pub fn KSTACK(p: usize) usize {
-    return TRAMPOLINE - ((p) + 1) * 2 * riscv.PGSIZE;
+    return TRAMPOLINE - ((p) + 1) * (param.KSTACK_PAGES + 1) * riscv.PGSIZE;
 }
 
 // User memory layout.

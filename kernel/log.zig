@@ -201,15 +201,13 @@ pub fn log_write(b: *buf.buf) void {
         printf.panic("log_write outside of trans");
     }
 
-    var last_i: usize = 0;
-    for (0..@intCast(log.lh.n)) |i| {
-        last_i = i;
-        if (log.lh.block[i] == b.blockno) { // log absorption
-            break;
-        }
-    }
-    log.lh.block[last_i] = @intCast(b.blockno);
-    if (last_i == log.lh.n) { // Add new block to log?
+    // Index of b's existing entry (log absorption), or n to append.
+    const n: usize = @intCast(log.lh.n);
+    const i = for (0..n) |j| {
+        if (log.lh.block[j] == b.blockno) break j;
+    } else n;
+    log.lh.block[i] = @intCast(b.blockno);
+    if (i == n) { // Add new block to log?
         bio.bpin(b);
         log.lh.n += 1;
     }

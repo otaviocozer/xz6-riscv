@@ -279,7 +279,7 @@ fn iupdate(ip: *file.inode) void {
     dip.minor = ip.minor;
     dip.nlink = ip.nlink;
     dip.size = ip.size;
-    _ = string.memmove(@ptrCast(&dip.addrs), @ptrCast(&ip.addrs), ip.addrs.len);
+    _ = string.memmove(@ptrCast(&dip.addrs), @ptrCast(&ip.addrs), @sizeOf(@TypeOf(ip.addrs)));
     log.log_write(bp);
     bio.brelse(bp);
 }
@@ -349,7 +349,7 @@ pub fn ilock(ip: ?*file.inode) void {
         ip.?.minor = dip.minor;
         ip.?.nlink = dip.nlink;
         ip.?.size = dip.size;
-        _ = string.memmove(@ptrCast(&ip.?.addrs), @ptrCast(&dip.addrs), ip.?.addrs.len);
+        _ = string.memmove(@ptrCast(&ip.?.addrs), @ptrCast(&dip.addrs), @sizeOf(@TypeOf(ip.?.addrs)));
         bio.brelse(bp);
         ip.?.valid = 1;
         if (ip.?.type == 0)

@@ -12,3 +12,4 @@ pub const NBUF = (MAXOPBLOCKS * 3); // size of disk block cache
 pub const FSSIZE = 2000; // size of file system in blocks
 pub const MAXPATH = 128; // maximum file path name
 pub const USERSTACK = 1; // user stack pages
+pub const KSTACK_PAGES = 4; // kernel stack pages per process

@@ -112,7 +112,7 @@ pub fn usertrapret() void {
     // the process next traps into the kernel.
     const usertrap_u64: u64 = @intFromPtr(&usertrap);
     p.trapframe.?.kernel_satp = riscv.r_satp(); // kernel page table
-    p.trapframe.?.kernel_sp = p.kstack + riscv.PGSIZE; // process's kernel stack
+    p.trapframe.?.kernel_sp = p.kstack + param.KSTACK_PAGES * riscv.PGSIZE; // process's kernel stack
     p.trapframe.?.kernel_trap = usertrap_u64;
     p.trapframe.?.kernel_hartid = riscv.r_tp(); // hartid for cpuid()
 
