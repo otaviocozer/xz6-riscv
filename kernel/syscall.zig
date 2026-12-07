@@ -110,8 +110,8 @@ extern fn sys_link() u64;
 extern fn sys_mkdir() u64;
 extern fn sys_close() u64;
 
-fn sys_stub() callconv(.c) u64 {
-    return 0;
+fn sys_stub() callconv(.c) noreturn {
+    _ = printf.panic("panic: sys_stub\n");
 }
 
 const syscalls = [_]*const fn () callconv(.c) u64{

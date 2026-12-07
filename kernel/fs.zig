@@ -72,7 +72,7 @@ pub const DIRSIZ = 14;
 
 const dirent = extern struct {
     inum: c_ushort,
-    name: [DIRSIZ:0]c_char,
+    name: [DIRSIZ]c_char,
 };
 
 // File system implementation.  Five layers:
@@ -129,11 +129,12 @@ pub fn balloc(dev: c_uint) c_uint {
         var bi: c_int = 0;
         while (bi < BPB and b + bi < sb.size) : (bi += 1) {
             var m: c_char = 1;
-            const lhs: u3 = @intCast(@mod(bi, 8));
+            const temp: u8 = @intCast(@mod(bi, 8)); //TODO: Look into this convertions
+            const lhs: u3 = @truncate(temp);
 
             m = m << (lhs);
 
-            const idx: usize = @intCast(@divExact(bi, 8));
+            const idx: usize = @intCast(@divTrunc(bi, 8)); //TODO: Look into this onte first
             if ((bp.data[idx] & m) == 0) { // Is block free?
                 bp.data[idx] |= m;
                 log.log_write(bp);
@@ -500,10 +501,10 @@ fn stati(ip: *file.inode, st: *stat.stat) void {
 // otherwise, dst is a kernel address.
 pub fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint, n: c_uint) c_int {
     var off: i64 = off_param;
-    if (off > ip.size or off + n < off) {
+    if (off > ip.size or @addWithOverflow(off, n)[1] != 0) {
         return 0;
     }
-    var n_var: i64 = 0;
+    var n_var: i64 = n;
     if (off + n > ip.size) {
         n_var = ip.size - off;
     }
@@ -586,6 +587,10 @@ fn namecmp(s: [*:0]const u8, t: [*:0]const u8) c_int {
     return string.strncmp(s, t, DIRSIZ);
 }
 
+fn namecmpv2(s: [*:0]const u8, t: [*]const u8) c_int {
+    return string.strncmp(s, t, DIRSIZ);
+}
+
 // Look for a directory entry in a directory.
 // If found, set *poff to byte offset of entry.
 fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
@@ -597,7 +602,8 @@ fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
     var off: u32 = 0;
     var inum: u32 = 0;
     while (off < dp.size) : (off += @sizeOf(dirent)) {
-        if (readi(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent)) != @sizeOf(dirent)) {
+        const nread = readi(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent));
+        if (nread != @sizeOf(dirent)) {
             printf.panic("dirlookup read");
         }
 
@@ -605,7 +611,7 @@ fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
             continue;
         }
 
-        if (namecmp(name, &de.name) == 0) {
+        if (namecmpv2(name, &de.name) == 0) {
             // entry matches path element
             if (poff) |poff_value| {
                 poff_value.* = off;

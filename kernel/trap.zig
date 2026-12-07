@@ -9,8 +9,8 @@ const plic = @import("plic.zig");
 const uart = @import("uart.zig");
 const virtio_disk = @import("virtio_disk.zig");
 
-extern var tickslock: spinlock.spinlock;
-extern var ticks: c_uint;
+pub export var tickslock: spinlock.spinlock = undefined;
+pub export var ticks: c_uint = 0;
 
 var trampoline = @extern([*]u8, .{ .name = "trampoline" }); // trampoline.S
 var uservec = @extern([*]u8, .{ .name = "uservec" }); // trampoline.S
@@ -141,7 +141,7 @@ pub fn usertrapret() void {
 
 // interrupts and exceptions from kernel code go here via kernelvec,
 // on whatever the current kernel stack is.
-fn kerneltrap() void {
+export fn kerneltrap() void {
     var which_dev: c_int = 0;
     const sepc = riscv.r_sepc();
     const sstatus = riscv.r_sstatus();
@@ -150,7 +150,7 @@ fn kerneltrap() void {
     if ((sstatus & riscv.SSTATUS_SPP) == 0) {
         printf.panic("kerneltrap: not from supervisor mode");
     }
-    if (riscv.intr_get() != 0) {
+    if (riscv.intr_get()) {
         printf.panic("kerneltrap: interrupts enabled");
     }
 

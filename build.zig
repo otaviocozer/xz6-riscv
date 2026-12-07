@@ -9,6 +9,7 @@ pub fn build(b: *std.Build) void {
     // set a preferred release mode, allowing the user to decide how to optimize.
     const optimize = .ReleaseSmall;
     const kernel_optimize = .Debug;
+    // const kernel_optimize = .ReleaseSafe;
 
     const user_flags = &[_][]const u8{
         "-Wall",               "-Werror",                 "-O",                   "-fno-omit-frame-pointer",
@@ -110,7 +111,7 @@ pub fn build(b: *std.Build) void {
     const kernel_filenames = comptime [_][]const u8{
         "spinlock", //TODO: remove .h and .c later
         "vm",
-        "trap",
+        // "trap",
         "syscall",
         "sysproc",
         "fs",
@@ -403,7 +404,8 @@ pub fn build(b: *std.Build) void {
         "none",                "-kernel",
         "kernel/kernel",       "-m",
         "128M",                "-smp",
-        "3",                   "-nographic",
+        // "3",                   "-nographic",
+        "1",                   "-nographic",
         "-global",             "virtio-mmio.force-legacy=false",
         "-drive",              "file=fs.img,if=none,format=raw,id=x0",
         "-device",             "virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0",

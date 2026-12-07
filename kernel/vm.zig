@@ -416,7 +416,7 @@ pub fn copyinstr(pagetable: riscv.pagetable_t, dst_param: [*]u8, srcva_param: u6
     var dst = dst_param;
     var srcva = srcva_param;
 
-    while (got_null and idx > 0) {
+    while (!got_null and idx > 0) {
         const va0 = riscv.PGROUNDDOWN(srcva);
         const pa0 = walkaddr(pagetable, va0);
         if (pa0 == 0) {
