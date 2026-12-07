@@ -5,6 +5,7 @@
 // qemu ... -drive file=fs.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
 //
 
+const std = @import("std");
 const riscv = @import("riscv.zig");
 const param = @import("param.zig");
 const memlayout = @import("memlayout.zig");
@@ -22,7 +23,7 @@ pub inline fn R(r: u64) *volatile u32 {
     return @ptrFromInt(memlayout.VIRTIO0 + r);
 }
 
-extern var disk: extern struct {
+const Disk = extern struct {
     // a set (not a ring) of DMA descriptors, with which the
     // driver tells the device where to read and write individual
     // disk operations. there are NUM descriptors.
@@ -59,6 +60,8 @@ extern var disk: extern struct {
 
     vdisk_lock: spinlock.spinlock,
 };
+
+var disk = std.mem.zeroes(Disk);
 
 pub fn virtio_disk_init() void {
     var status: u32 = 0;

@@ -107,7 +107,6 @@ pub fn build(b: *std.Build) void {
         "file",
         "pipe",
         "sysfile",
-        "virtio_disk",
         "printf",
     };
 

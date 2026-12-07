@@ -495,13 +495,15 @@ pub fn sys_exec() callconv(.c) u64 {
 
         const ret = exec.exec(&path, argv[0..].ptr);
 
+        i = 0;
         while (i < defs.NELEM(argv) and argv[i] != null) {
             kalloc.kfree(argv[i].?);
             i += 1;
         }
-        return @intCast(ret);
+        return @bitCast(@as(i64, ret)); // sign-extend like C: -1 -> 0xffff...ffff
     }
 
+    i = 0;
     while (i < defs.NELEM(argv) and argv[i] != null) {
         kalloc.kfree(argv[i].?);
         i += 1;
