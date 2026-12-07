@@ -77,10 +77,12 @@ pub export fn exec(path: [*:0]u8, argv: [*]?[*:0]u8) c_int {
             if (ph.vaddr % riscv.PGSIZE != 0) {
                 break :bad;
             }
-            sz = vm.uvmalloc(pagetable.?, sz, ph.vaddr + ph.memsz, flags2perm(@intCast(ph.flags)));
-            if (sz == 0) {
+            // keep sz intact on failure so the bad path frees what was already mapped
+            const seg_sz = vm.uvmalloc(pagetable.?, sz, ph.vaddr + ph.memsz, flags2perm(@intCast(ph.flags)));
+            if (seg_sz == 0) {
                 break :bad;
             }
+            sz = seg_sz;
 
             if (loadseg(pagetable.?, ph.vaddr, ip.?, @intCast(ph.off), @intCast(ph.filesz)) < 0) {
                 break :bad;

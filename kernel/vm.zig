@@ -96,11 +96,12 @@ fn walk(pagetable_param: riscv.pagetable_t, va: u64, alloc: c_int) ?*riscv.pte_t
         if ((pte.* & riscv.PTE_V) != 0) {
             pagetable = @ptrFromInt(riscv.PTE2PA(pte.*));
         } else {
-            const alloc_return = kalloc.kalloc();
-            if (alloc == 0 or alloc_return == null) {
+            // only allocate when asked to; otherwise the page would leak
+            if (alloc == 0) {
                 return null;
             }
-            pagetable = @alignCast(@ptrCast(alloc_return.?));
+            const new_page = kalloc.kalloc() orelse return null;
+            pagetable = @alignCast(@ptrCast(new_page));
             _ = string.memset(@ptrCast(pagetable), 0, riscv.PGSIZE);
             pte.* = riscv.PA2PTE(pagetable) | riscv.PTE_V;
         }
