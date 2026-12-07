@@ -16,19 +16,27 @@ extern var pr: extern struct {
 
 const digits = "0123456789abcdef";
 
-fn printint(xx: i64, base: u64, sign: bool) void {
-    var buf: [16]u8 = undefined;
+// Like C's va_arg: signed values are sign-extended, unsigned values
+// zero-extended, and the result is the raw 64-bit pattern.
+fn bits(arg: anytype) u64 {
+    const T = @TypeOf(arg);
+    return switch (@typeInfo(T)) {
+        .comptime_int => if (arg < 0) @bitCast(@as(i64, arg)) else @as(u64, arg),
+        .int => |info| if (info.signedness == .signed)
+            @bitCast(@as(i64, arg)) // widening to i64 sign-extends
+        else
+            @as(u64, arg),
+        else => @compileError("printf: expected integer, got " ++ @typeName(T)),
+    };
+}
+
+fn printint(xx: u64, base: u64, sign: bool) void {
+    var buf: [21]u8 = undefined; // 20 digits for u64 in base 10, plus '-'
     var i: usize = 0;
-    var x: u64 = 0;
-    const new_sign = xx < 0;
 
-    if (sign and new_sign) {
-        x = @intCast(-xx);
-    } else {
-        x = @intCast(xx);
-    }
+    const neg = sign and @as(i64, @bitCast(xx)) < 0;
+    var x: u64 = if (neg) 0 -% xx else xx; // wrapping negate, safe for minInt(i64)
 
-    i = 0;
     while (true) {
         buf[i] = digits[x % base];
         i += 1;
@@ -37,15 +45,14 @@ fn printint(xx: i64, base: u64, sign: bool) void {
         if (x == 0) break;
     }
 
-    if (new_sign) {
+    if (neg) {
         buf[i] = '-';
         i += 1;
     }
 
-    while (true) {
+    while (i > 0) {
         i -= 1;
         console.consputc(buf[i]);
-        if (i == 0) break;
     }
 }
 fn printptr(x: u64) void {
@@ -100,21 +107,21 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
                     const arg = @field(args, fields_info[arg_index].name);
                     const t = @TypeOf(arg);
                     _ = t;
-                    printint(@intCast(arg), 10, true);
+                    printint(bits(arg), 10, true);
                     arg_index += 1;
                 }
             },
             'u' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printint(@intCast(arg), 10, false);
+                    printint(bits(arg), 10, false);
                     arg_index += 1;
                 }
             },
             'x' => {
                 if (arg_index < fields_info.len) {
                     const arg = @field(args, fields_info[arg_index].name);
-                    printint(@intCast(arg), 16, false);
+                    printint(bits(arg), 16, false);
                     arg_index += 1;
                 }
             },
@@ -153,42 +160,42 @@ pub fn printf(comptime fmt: []const u8, args: anytype) i32 {
                 if (c1 == 'd') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 10, true);
+                        printint(bits(arg), 10, true);
                         arg_index += 1;
                     }
                     i += 1;
                 } else if (c1 == 'u') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 10, false);
+                        printint(bits(arg), 10, false);
                         arg_index += 1;
                     }
                     i += 1;
                 } else if (c1 == 'x') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 16, false);
+                        printint(bits(arg), 16, false);
                         arg_index += 1;
                     }
                     i += 1;
                 } else if (c1 == 'l' and c2 == 'd') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 10, true);
+                        printint(bits(arg), 10, true);
                         arg_index += 1;
                     }
                     i += 2;
                 } else if (c1 == 'l' and c2 == 'u') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 10, false);
+                        printint(bits(arg), 10, false);
                         arg_index += 1;
                     }
                     i += 2;
                 } else if (c1 == 'l' and c2 == 'x') {
                     if (arg_index < fields_info.len) {
                         const arg = @field(args, fields_info[arg_index].name);
-                        printint(@intCast(arg), 16, false);
+                        printint(bits(arg), 16, false);
                         arg_index += 1;
                     }
                     i += 2;
