@@ -11,14 +11,14 @@ pub const sleeplock = extern struct {
     pid: c_int, // Process holding lock
 };
 
-pub fn initsleeplock(lk: *sleeplock, name: [*:0]const u8) void {
+pub export fn initsleeplock(lk: *sleeplock, name: [*:0]const u8) void {
     spinlock.initlock(&lk.lk, "sleep lock");
     lk.name = name;
     lk.locked = 0;
     lk.pid = 0;
 }
 
-pub fn acquiresleep(lk: *sleeplock) void {
+pub export fn acquiresleep(lk: *sleeplock) void {
     spinlock.acquire(&lk.lk);
     while (lk.locked != 0) {
         proc.sleep(lk, &lk.lk);
@@ -28,7 +28,7 @@ pub fn acquiresleep(lk: *sleeplock) void {
     spinlock.release(&lk.lk);
 }
 
-pub fn releasesleep(lk: *sleeplock) void {
+pub export fn releasesleep(lk: *sleeplock) void {
     spinlock.acquire(&lk.lk);
     lk.locked = 0;
     lk.pid = 0;
@@ -36,7 +36,7 @@ pub fn releasesleep(lk: *sleeplock) void {
     spinlock.release(&lk.lk);
 }
 
-pub fn holdingsleep(lk: *sleeplock) bool {
+pub export fn holdingsleep(lk: *sleeplock) bool {
     spinlock.acquire(&lk.lk);
     const r = lk.locked != 0 and (lk.pid == proc.myproc().?.pid);
     spinlock.release(&lk.lk);

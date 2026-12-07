@@ -102,7 +102,6 @@ pub fn build(b: *std.Build) void {
         "sysproc",
         "fs",
         "log",
-        "sleeplock",
         "file",
         "pipe",
         "sysfile",
