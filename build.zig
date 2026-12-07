@@ -96,18 +96,6 @@ pub fn build(b: *std.Build) void {
     });
     b.getInstallStep().dependOn(&install_main_zig.step);
 
-    // const exec_zig = b.addObject(.{
-    //     .name = "exec",
-    //     .target = target,
-    //     .optimize = kernel_optimize,
-    //     .root_source_file = b.path("kernel/exec.zig"),
-    //     .code_model = .medium,
-    // });
-    // const install_exec_zig = b.addInstallArtifact(exec_zig, .{
-    //     .dest_dir = .{ .override = .{ .custom = "../kernel" } },
-    // });
-    // b.getInstallStep().dependOn(&install_exec_zig.step);
-
     const kernel_filenames = comptime [_][]const u8{
         "spinlock", //TODO: remove .h and .c later
         "vm",
@@ -119,7 +107,6 @@ pub fn build(b: *std.Build) void {
         "file",
         "pipe",
         "sysfile",
-        "plic",
         "virtio_disk",
         "printf",
     };
@@ -352,7 +339,7 @@ pub fn build(b: *std.Build) void {
 
     if (!fs_img_exists) {
         const mkfs_step = b.addSystemCommand(&[_][]const u8{
-            "mkfs/mkfs",       "fs.img",      "README.md",
+            "mkfs/mkfs",       "fs.img",      "README",
             "user/_cat",       "user/_echo",  "user/_forktest",
             "user/_grep",      "user/_init",  "user/_kill",
             "user/_ln",        "user/_ls",    "user/_mkdir",
