@@ -128,14 +128,13 @@ main(int argc, char *argv[])
   iappend(rootino, &de, sizeof(de));
 
   for(i = 2; i < argc; i++){
-    // get rid of "user/"
-    char *shortname;
-    if(strncmp(argv[i], "user/", 5) == 0)
-      shortname = argv[i] + 5;
+    // the name on the disk is the last path component,
+    // e.g. "user/_cat" -> "_cat", ".zig-cache/o/.../README" -> "README"
+    char *shortname = strrchr(argv[i], '/');
+    if(shortname)
+      shortname += 1;
     else
       shortname = argv[i];
-    
-    assert(index(shortname, '/') == 0);
 
     if((fd = open(argv[i], 0)) < 0)
       die(argv[i]);
