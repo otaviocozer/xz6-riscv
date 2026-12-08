@@ -4,6 +4,7 @@ const string = @import("string.zig");
 const printf = @import("printf.zig");
 const std = @import("std");
 const sysfile = @import("sysfile.zig");
+const sysproc = @import("sysproc.zig");
 
 // System call numbers
 const SYS_fork = 1;
@@ -67,8 +68,8 @@ fn argraw(n: c_int) u64 {
 }
 
 // Fetch the nth 32-bit system call argument.
-fn argint(n: c_int, ip: *c_int) void {
-    ip.* = @intCast(argraw(n));
+pub fn argint(n: c_int, ip: *c_int) void {
+    ip.* = @truncate(@as(i64, @bitCast(argraw(n))));
 }
 
 // Retrieve an argument as a pointer.
@@ -116,7 +117,7 @@ fn sys_stub() callconv(.c) noreturn {
 
 const syscalls = [_]*const fn () callconv(.c) u64{
     &sys_stub, //NOTE: needed because C code uses designted initializer starting on one
-    &sys_fork, // SYS_fork
+    &sysproc.sys_fork, // SYS_fork
     &sys_exit, // SYS_exit
     &sys_wait, // SYS_wait
     &sys_pipe, // SYS_pipe
