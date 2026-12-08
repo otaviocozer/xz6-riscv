@@ -2,17 +2,13 @@ const std = @import("std");
 const spinlock = @import("spinlock.zig");
 const console = @import("console.zig");
 
-var panicked: u8 = 0;
+pub export var panicked: u8 = 0;
 
 // lock to avoid interleaving concurrent printf's.
-// var pr: struct {
-//     lock: spinlock.spinlock,
-//     locking: bool,
-// } = undefined;
-extern var pr: extern struct {
+var pr: extern struct {
     lock: spinlock.spinlock,
     locking: bool,
-};
+} = undefined;
 
 const digits = "0123456789abcdef";
 

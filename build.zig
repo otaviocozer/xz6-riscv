@@ -95,9 +95,7 @@ pub fn build(b: *std.Build) void {
     });
     b.getInstallStep().dependOn(&install_main_zig.step);
 
-    const kernel_filenames = comptime [_][]const u8{
-        "printf",
-    };
+    const kernel_filenames = comptime [_][]const u8{};
 
     inline for (kernel_filenames) |kernel_filename| {
         const obj_name = std.fmt.comptimePrint(
