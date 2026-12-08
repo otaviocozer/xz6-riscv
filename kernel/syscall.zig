@@ -30,7 +30,7 @@ const SYS_mkdir = 20;
 const SYS_close = 21;
 
 // Fetch the uint64 at addr from the current process.
-pub fn fetchaddr(addr: u64, ip: *u64) c_int {
+pub export fn fetchaddr(addr: u64, ip: *u64) c_int {
     const p = proc.myproc().?;
     if (addr >= p.sz or addr + @sizeOf(u64) > p.sz) // both tests needed, in case of overflow {
         return -1;
@@ -43,7 +43,7 @@ pub fn fetchaddr(addr: u64, ip: *u64) c_int {
 
 // Fetch the nul-terminated string at addr from the current process.
 // Returns length of string, not including nul, or -1 for error.
-pub fn fetchstr(addr: u64, buf: [*]u8, max: c_int) c_int {
+pub export fn fetchstr(addr: u64, buf: [*]u8, max: c_int) c_int {
     const p = proc.myproc().?;
     if (vm.copyinstr(p.pagetable.?, buf, addr, @intCast(max)) < 0) {
         return -1;
@@ -68,21 +68,21 @@ fn argraw(n: c_int) u64 {
 }
 
 // Fetch the nth 32-bit system call argument.
-pub fn argint(n: c_int, ip: *c_int) void {
+pub export fn argint(n: c_int, ip: *c_int) void {
     ip.* = @truncate(@as(i64, @bitCast(argraw(n))));
 }
 
 // Retrieve an argument as a pointer.
 // Doesn't check for legality, since
 // copyin/copyout will do that.
-pub fn argaddr(n: c_int, ip: *u64) void {
+pub export fn argaddr(n: c_int, ip: *u64) void {
     ip.* = argraw(n);
 }
 
 // Fetch the nth word-sized system call argument as a null-terminated string.
 // Copies into buf, at most max.
 // Returns string length if OK (including nul), -1 if error.
-pub fn argstr(n: c_int, buf: [*]u8, max: c_int) c_int {
+pub export fn argstr(n: c_int, buf: [*]u8, max: c_int) c_int {
     var addr: u64 = 0;
     argaddr(n, &addr);
     return fetchstr(addr, buf, max);
