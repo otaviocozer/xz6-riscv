@@ -96,7 +96,6 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&install_main_zig.step);
 
     const kernel_filenames = comptime [_][]const u8{
-        "fs",
         "printf",
     };
 
@@ -329,12 +328,14 @@ pub fn build(b: *std.Build) void {
     if (!fs_img_exists) {
         const mkfs_step = b.addSystemCommand(&[_][]const u8{
             "mkfs/mkfs",       "fs.img",
-            "user/_cat",       "user/_echo",  "user/_forktest",
-            "user/_grep",      "user/_init",  "user/_kill",
-            "user/_ln",        "user/_ls",    "user/_mkdir",
-            "user/_rm",        "user/_sh",    "user/_stressfs",
-            "user/_usertests", "user/_grind", "user/_wc",
-            "user/_zombie",
+            "user/_cat",       "user/_echo",
+            "user/_forktest",  "user/_grep",
+            "user/_init",      "user/_kill",
+            "user/_ln",        "user/_ls",
+            "user/_mkdir",     "user/_rm",
+            "user/_sh",        "user/_stressfs",
+            "user/_usertests", "user/_grind",
+            "user/_wc",        "user/_zombie",
         });
         // usertests opens "README", so pack README.md under that name
         const readme = b.addWriteFiles().addCopyFile(b.path("README.md"), "README");

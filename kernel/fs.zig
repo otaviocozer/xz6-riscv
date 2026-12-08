@@ -91,7 +91,7 @@ pub inline fn min(a: anytype, b: anytype) @TypeOf(a, b) {
 }
 // there should be one superblock per disk device, but we run with
 // only one device
-extern var sb: superblock;
+var sb: superblock = undefined;
 
 /// Read the super block.
 fn readsb(dev: c_int, sb_var: *superblock) void {
@@ -232,10 +232,10 @@ fn bfree(dev: c_int, b: c_uint) void {
 // dev, and inum.  One must hold ip->lock in order to
 // read or write that inode's ip->valid, ip->size, ip->type, &c.
 
-extern var itable: extern struct {
+var itable: extern struct {
     lock: spinlock.spinlock,
     inode: [param.NINODE]file.inode,
-};
+} = undefined;
 
 pub fn iinit() void {
     spinlock.initlock(&itable.lock, "itable");
