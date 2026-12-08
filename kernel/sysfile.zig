@@ -20,138 +20,147 @@ const defs = @import("defs.zig");
 const kalloc = @import("kalloc.zig");
 const riscv = @import("riscv.zig");
 const vm = @import("vm.zig");
+const pipe = @import("pipe.zig");
+
+// syscalls return u64; C returns -1 as 0xffff...ffff
+const ERR: u64 = std.math.maxInt(u64);
+
+// Sign-extend a C int result into the u64 syscall return value, like C does.
+inline fn sext(r: c_int) u64 {
+    return @bitCast(@as(i64, r));
+}
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
 fn argfd(n: c_int, pfd: ?*c_int, pf: ?**file.file) c_int {
-    var fd = 0;
+    var fd: c_int = 0;
 
     syscall.argint(n, &fd);
     if (fd < 0 or fd >= param.NOFILE) {
         return -1;
     }
 
-    const f = proc.myproc().?.ofile[fd] orelse return -1;
+    const f = proc.myproc().?.ofile[@intCast(fd)] orelse return -1;
 
-    if (pfd != null) {
-        pfd.?.* = fd;
+    if (pfd) |p| {
+        p.* = fd;
     }
-    if (pf != null) {
-        pf.?.* = f;
+    if (pf) |p| {
+        p.* = f;
     }
     return 0;
 }
 
 // Allocate a file descriptor for the given file.
 // Takes over file reference from caller on success.
-fn fdalloc(f: *file) c_int {
+fn fdalloc(f: *file.file) c_int {
     const p = proc.myproc().?;
 
     for (0..param.NOFILE) |fd| {
         if (p.ofile[fd] == null) {
             p.ofile[fd] = f;
-            return fd;
+            return @intCast(fd);
         }
     }
     return -1;
 }
 
-fn sys_dup() u64 {
+pub fn sys_dup() callconv(.c) u64 {
     var f: *file.file = undefined;
 
-    if (argfd(0, 0, &f) < 0) {
-        return -1;
+    if (argfd(0, null, &f) < 0) {
+        return ERR;
     }
     const fd = fdalloc(f);
     if (fd < 0) {
-        return -1;
+        return ERR;
     }
-    file.filedup(f);
-    return fd;
+    _ = file.filedup(f);
+    return sext(fd);
 }
 
-fn sys_read() u64 {
+pub fn sys_read() callconv(.c) u64 {
     var f: *file.file = undefined;
     var n: c_int = 0;
     var p: u64 = 0;
 
     syscall.argaddr(1, &p);
     syscall.argint(2, &n);
-    if (argfd(0, 0, &f) < 0) {
-        return -1;
+    if (argfd(0, null, &f) < 0) {
+        return ERR;
     }
-    return file.fileread(f, p, n);
+    return sext(file.fileread(f, p, n));
 }
 
-fn sys_write() u64 {
+pub fn sys_write() callconv(.c) u64 {
     var f: *file.file = undefined;
     var n: c_int = 0;
     var p: u64 = 0;
 
     syscall.argaddr(1, &p);
     syscall.argint(2, &n);
-    if (argfd(0, 0, &f) < 0) {
-        return -1;
+    if (argfd(0, null, &f) < 0) {
+        return ERR;
     }
 
-    return file.filewrite(f, p, n);
+    return sext(file.filewrite(f, p, n));
 }
 
-fn sys_close() u64 {
+pub fn sys_close() callconv(.c) u64 {
     var f: *file.file = undefined;
     var fd: c_int = 0;
 
     if (argfd(0, &fd, &f) < 0) {
-        return -1;
+        return ERR;
     }
-    proc.myproc().?.ofile[fd] = null;
+    proc.myproc().?.ofile[@intCast(fd)] = null;
     file.fileclose(f);
     return 0;
 }
 
-fn sys_fstat() u64 {
+pub fn sys_fstat() callconv(.c) u64 {
     var f: *file.file = undefined;
     var st: u64 = 0; // user pointer to struct stat
+
     syscall.argaddr(1, &st);
-    if (argfd(0, 0, &f) < 0) {
-        return -1;
+    if (argfd(0, null, &f) < 0) {
+        return ERR;
     }
-    return file.filestat(f, st);
+    return sext(file.filestat(f, st));
 }
 
 // Create the path new as a link to the same inode as old.
-fn sys_link() u64 {
-    const name: [fs.DIRSIZ]u8 = undefined;
-    const new: [param.MAXPATH]u8 = undefined;
-    const old: [param.MAXPATH]u8 = undefined;
-    const ip: *file.inode = undefined;
+pub fn sys_link() callconv(.c) u64 {
+    var name: [fs.DIRSIZ:0]u8 = .{0} ** fs.DIRSIZ;
+    var new: [param.MAXPATH:0]u8 = undefined;
+    var old: [param.MAXPATH:0]u8 = undefined;
 
-    if (syscall.argstr(0, old, param.MAXPATH) < 0 or syscall.argstr(1, new, param.MAXPATH) < 0) {
-        return -1;
+    if (syscall.argstr(0, &old, param.MAXPATH) < 0 or syscall.argstr(1, &new, param.MAXPATH) < 0) {
+        return ERR;
     }
 
     log.begin_op();
-    ip = fs.namei(old) orelse {
+    const ip = fs.namei(&old) orelse {
         log.end_op();
-        return -1;
+        return ERR;
     };
 
     fs.ilock(ip);
     if (ip.type == stat.T_DIR) {
         fs.iunlockput(ip);
         log.end_op();
-        return -1;
+        return ERR;
     }
 
     ip.nlink += 1;
     fs.iupdate(ip);
     fs.iunlock(ip);
 
-    _ = bad: {
-        const dp = fs.nameiparent(new, name) orelse break :bad;
+    bad: {
+        const dp = fs.nameiparent(&new, &name) orelse break :bad;
 
         fs.ilock(dp);
-        if (dp.dev != ip.dev or fs.dirlink(dp, name, ip.inum) < 0) {
+        if (dp.dev != ip.dev or fs.dirlink(dp, &name, ip.inum) < 0) {
             fs.iunlockput(dp);
             break :bad;
         }
@@ -161,59 +170,58 @@ fn sys_link() u64 {
         log.end_op();
 
         return 0;
-    };
+    }
 
     fs.ilock(ip);
     ip.nlink -= 1;
     fs.iupdate(ip);
     fs.iunlockput(ip);
     log.end_op();
-    return -1;
+    return ERR;
 }
 
 // Is the directory dp empty except for "." and ".." ?
-fn isdirempty(dp: *file.inode) c_int {
+fn isdirempty(dp: *file.inode) bool {
     var de: fs.dirent = undefined;
 
-    var off = 2;
-    while (off < dp.size) : (off += @sizeOf(@TypeOf(de))) {
-        if (fs.readi(dp, 0, @intFromPtr(&de), off, @sizeOf(@TypeOf(de)) != @sizeOf(@TypeOf(de)))) {
+    // skip the "." and ".." entries
+    var off: c_uint = 2 * @sizeOf(fs.dirent);
+    while (off < dp.size) : (off += @sizeOf(fs.dirent)) {
+        if (fs.readi(dp, 0, @intFromPtr(&de), off, @sizeOf(fs.dirent)) != @sizeOf(fs.dirent)) {
             printf.panic("isdirempty: readi");
         }
         if (de.inum != 0) {
-            return 0;
+            return false;
         }
     }
-    return 1;
+    return true;
 }
 
-fn sys_unlink() u64 {
-    var ip: *file.inode = undefined;
-    var dp: *file.inode = undefined;
+pub fn sys_unlink() callconv(.c) u64 {
     var de: fs.dirent = undefined;
-    const name: [fs.DIRSIZ]u8 = undefined;
-    const path: [param.MAXPATH]u8 = undefined;
+    var name: [fs.DIRSIZ:0]u8 = .{0} ** fs.DIRSIZ;
+    var path: [param.MAXPATH:0]u8 = undefined;
     var off: c_uint = 0;
 
-    if (syscall.argstr(0, path, param.MAXPATH) < 0) {
-        return -1;
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
+        return ERR;
     }
 
     log.begin_op();
-    dp = fs.nameiparent(path, name) orelse {
+    const dp = fs.nameiparent(&path, &name) orelse {
         log.end_op();
-        return -1;
+        return ERR;
     };
 
     fs.ilock(dp);
 
-    _ = bad: {
+    bad: {
         // Cannot unlink "." or "..".
-        if (fs.namecmp(name, ".") == 0 or fs.namecmp(name, "..") == 0) {
+        if (fs.namecmp(&name, ".") == 0 or fs.namecmp(&name, "..") == 0) {
             break :bad;
         }
 
-        ip = fs.dirlookup(dp, name, &off) orelse break :bad;
+        const ip = fs.dirlookup(dp, &name, &off) orelse break :bad;
         fs.ilock(ip);
 
         if (ip.nlink < 1) {
@@ -224,8 +232,8 @@ fn sys_unlink() u64 {
             break :bad;
         }
 
-        _ = string.memset(&de, 0, @sizeOf(@TypeOf(de)));
-        if (fs.writei(dp, 0, @intFromPtr(&de), off, @sizeOf(@TypeOf(de)) != @sizeOf(@TypeOf(de)))) {
+        _ = string.memset(&de, 0, @sizeOf(fs.dirent));
+        if (fs.writei(dp, 0, @intFromPtr(&de), off, @sizeOf(fs.dirent)) != @sizeOf(fs.dirent)) {
             printf.panic("unlink: writei");
         }
         if (ip.type == stat.T_DIR) {
@@ -241,38 +249,33 @@ fn sys_unlink() u64 {
         log.end_op();
 
         return 0;
-    };
+    }
 
     fs.iunlockput(dp);
     log.end_op();
-    return -1;
+    return ERR;
 }
 
-fn create(path: [*:0]u8, @"type": c_short, major: c_short, minor: c_short) ?*file.inode {
-    var ip: ?*file.inode = null;
-    var dp: *file.inode = undefined;
-    const name: [fs.DIRSIZ]u8 = undefined;
+fn create(path: [*:0]const u8, @"type": c_short, major: c_short, minor: c_short) ?*file.inode {
+    var name: [fs.DIRSIZ:0]u8 = .{0} ** fs.DIRSIZ;
 
-    dp = fs.nameiparent(path, name) orelse {
-        return 0;
-    };
+    const dp = fs.nameiparent(path, &name) orelse return null;
 
     fs.ilock(dp);
 
-    ip = fs.dirlookup(dp, name, 0);
-    if (ip != null) {
+    if (fs.dirlookup(dp, &name, null)) |ip| {
         fs.iunlockput(dp);
         fs.ilock(ip);
         if (@"type" == stat.T_FILE and (ip.type == stat.T_FILE or ip.type == stat.T_DEVICE)) {
             return ip;
         }
         fs.iunlockput(ip);
-        return 0;
+        return null;
     }
 
-    ip = fs.ialloc(dp.dev, @"type") orelse {
+    const ip = fs.ialloc(dp.dev, @"type") orelse {
         fs.iunlockput(dp);
-        return 0;
+        return null;
     };
 
     fs.ilock(ip);
@@ -281,14 +284,15 @@ fn create(path: [*:0]u8, @"type": c_short, major: c_short, minor: c_short) ?*fil
     ip.nlink = 1;
     fs.iupdate(ip);
 
-    _ = fail: {
+    fail: {
         if (@"type" == stat.T_DIR) { // Create . and .. entries.
             // No ip->nlink++ for ".": avoid cyclic ref count.
-            if (fs.dirlink(ip, ".", ip.inum) < 0 or fs.dirlink(ip, "..", dp.inum) < 0)
+            if (fs.dirlink(ip, ".", ip.inum) < 0 or fs.dirlink(ip, "..", dp.inum) < 0) {
                 break :fail;
+            }
         }
 
-        if (fs.dirlink(dp, name, ip.inum) < 0) {
+        if (fs.dirlink(dp, &name, ip.inum) < 0) {
             break :fail;
         }
 
@@ -301,69 +305,64 @@ fn create(path: [*:0]u8, @"type": c_short, major: c_short, minor: c_short) ?*fil
         fs.iunlockput(dp);
 
         return ip;
-    };
+    }
 
     // something went wrong. de-allocate ip.
     ip.nlink = 0;
     fs.iupdate(ip);
     fs.iunlockput(ip);
     fs.iunlockput(dp);
-    return 0;
+    return null;
 }
 
-fn sys_open() u64 {
-    const path: [param.MAXPATH]u8 = undefined;
-    var fd: c_int = 0;
+pub fn sys_open() callconv(.c) u64 {
+    var path: [param.MAXPATH:0]u8 = undefined;
     var omode: c_int = 0;
-    var f: ?*file.file = null;
-    var ip: ?*file.inode = null;
-    var n: c_int = 0;
 
     syscall.argint(1, &omode);
-    n = syscall.argstr(0, path, param.MAXPATH);
-    if (n < 0) {
-        return -1;
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
+        return ERR;
     }
 
     log.begin_op();
 
-    if (omode & fcntl.O_CREATE != 0) {
-        ip = create(path, stat.T_FILE, 0, 0);
-        if (ip == null) {
+    var ip: *file.inode = undefined;
+    if ((omode & fcntl.O_CREATE) != 0) {
+        ip = create(&path, stat.T_FILE, 0, 0) orelse {
             log.end_op();
-            return -1;
-        }
+            return ERR;
+        };
     } else {
-        ip = fs.namei(path) orelse {
+        ip = fs.namei(&path) orelse {
             log.end_op();
-            return -1;
+            return ERR;
         };
 
         fs.ilock(ip);
         if (ip.type == stat.T_DIR and omode != fcntl.O_RDONLY) {
             fs.iunlockput(ip);
             log.end_op();
-            return -1;
+            return ERR;
         }
     }
 
     if (ip.type == stat.T_DEVICE and (ip.major < 0 or ip.major >= param.NDEV)) {
         fs.iunlockput(ip);
         log.end_op();
-        return -1;
+        return ERR;
     }
 
-    f = file.filealloc() orelse {
+    const f = file.filealloc() orelse {
         fs.iunlockput(ip);
         log.end_op();
-        return -1;
+        return ERR;
     };
-    fd = fdalloc(f);
+    const fd = fdalloc(f);
     if (fd < 0) {
         file.fileclose(f);
         fs.iunlockput(ip);
         log.end_op();
-        return -1;
+        return ERR;
     }
 
     if (ip.type == stat.T_DEVICE) {
@@ -374,31 +373,30 @@ fn sys_open() u64 {
         f.off = 0;
     }
     f.ip = ip;
-    f.readable = !(omode & fcntl.O_WRONLY);
-    f.writable = (omode & fcntl.O_WRONLY) or (omode & fcntl.O_RDWR);
+    f.readable = @intFromBool((omode & fcntl.O_WRONLY) == 0);
+    f.writable = @intFromBool((omode & fcntl.O_WRONLY) != 0 or (omode & fcntl.O_RDWR) != 0);
 
-    if ((omode & fcntl.O_TRUNC) and ip.type == stat.T_FILE) {
+    if ((omode & fcntl.O_TRUNC) != 0 and ip.type == stat.T_FILE) {
         fs.itrunc(ip);
     }
 
     fs.iunlock(ip);
     log.end_op();
 
-    return fd;
+    return sext(fd);
 }
 
-fn sys_mkdir() u64 {
-    const path: [param.MAXPATH]u8 = undefined;
-    var ip: ?*file.inode = null;
+pub fn sys_mkdir() callconv(.c) u64 {
+    var path: [param.MAXPATH:0]u8 = undefined;
 
     log.begin_op();
-    if (syscall.argstr(0, path, param.MAXPATH) < 0) {
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
         log.end_op();
-        return -1;
+        return ERR;
     }
-    ip = create(path, stat.T_DIR, 0, 0) orelse {
+    const ip = create(&path, stat.T_DIR, 0, 0) orelse {
         log.end_op();
-        return -1;
+        return ERR;
     };
 
     fs.iunlockput(ip);
@@ -406,9 +404,8 @@ fn sys_mkdir() u64 {
     return 0;
 }
 
-pub fn sys_mknod() u64 {
-    var ip: *file.inode = undefined;
-    const path: [param.MAXPATH]u8 = undefined;
+pub fn sys_mknod() callconv(.c) u64 {
+    var path: [param.MAXPATH:0]u8 = undefined;
     var major: c_int = 0;
     var minor: c_int = 0;
 
@@ -416,14 +413,15 @@ pub fn sys_mknod() u64 {
     syscall.argint(1, &major);
     syscall.argint(2, &minor);
 
-    if (syscall.argstr(0, path, param.MAXPATH) < 0) {
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
         log.end_op();
-        return -1;
+        return ERR;
     }
 
-    ip = create(path, stat.T_DEVICE, major, minor) orelse {
+    // C passes int to a short parameter, which truncates
+    const ip = create(&path, stat.T_DEVICE, @truncate(major), @truncate(minor)) orelse {
         log.end_op();
-        return -1;
+        return ERR;
     };
 
     fs.iunlockput(ip);
@@ -431,25 +429,27 @@ pub fn sys_mknod() u64 {
     return 0;
 }
 
-pub fn sys_chdir() u64 {
-    const path: [param.MAXPATH]u8 = undefined;
-    var ip: *file.inode = undefined;
+pub fn sys_chdir() callconv(.c) u64 {
+    var path: [param.MAXPATH:0]u8 = undefined;
     const p = proc.myproc().?;
 
     log.begin_op();
-    ip = fs.namei(path);
-    if (syscall.argstr(0, path, param.MAXPATH) < 0 or ip == 0) {
+    if (syscall.argstr(0, &path, param.MAXPATH) < 0) {
         log.end_op();
-        return -1;
+        return ERR;
     }
+    const ip = fs.namei(&path) orelse {
+        log.end_op();
+        return ERR;
+    };
     fs.ilock(ip);
     if (ip.type != stat.T_DIR) {
         fs.iunlockput(ip);
         log.end_op();
-        return -1;
+        return ERR;
     }
     fs.iunlock(ip);
-    fs.iput(p.cwd);
+    fs.iput(p.cwd.?);
     log.end_op();
     p.cwd = ip;
     return 0;
@@ -511,39 +511,41 @@ pub fn sys_exec() callconv(.c) u64 {
     return std.math.maxInt(u64);
 }
 
-pub fn sys_pipe() u64 {
+pub fn sys_pipe() callconv(.c) u64 {
     var fdarray: u64 = 0; // user pointer to array of two integers
-    var rf: *file.file = undefined;
-    var wf: *file.file = undefined;
-    var fd0: c_int = 0;
-    var fd1: c_int = 0;
-    var p = proc.myproc().?;
+    var rf_opt: ?*file.file = null;
+    var wf_opt: ?*file.file = null;
+    const p = proc.myproc().?;
 
     syscall.argaddr(0, &fdarray);
-    if (defs.pipealloc(&rf, &wf) < 0) {
-        return -1;
+    if (pipe.pipealloc(&rf_opt, &wf_opt) < 0) {
+        return ERR;
     }
-    fd0 = fdalloc(rf);
-    fd1 = fdalloc(wf);
+    const rf = rf_opt.?;
+    const wf = wf_opt.?;
+
+    // like C's `||`: only allocate fd1 if fd0 succeeded
+    var fd0: c_int = fdalloc(rf);
+    var fd1: c_int = -1;
+    if (fd0 >= 0) {
+        fd1 = fdalloc(wf);
+    }
     if (fd0 < 0 or fd1 < 0) {
         if (fd0 >= 0) {
-            p.ofile[fd0] = 0;
-        }
-        if (fd1 >= 0) {
-            p.ofile[fd1] = 0;
+            p.ofile[@intCast(fd0)] = null;
         }
         file.fileclose(rf);
         file.fileclose(wf);
-        return -1;
+        return ERR;
     }
-    if (vm.copyout(p.pagetable, fdarray, @ptrCast(&fd0), @sizeOf(@TypeOf(fd0))) < 0 or
-        vm.copyout(p.pagetable, fdarray + @sizeOf(@TypeOf(fd0)), @ptrCast(&fd1), @sizeOf(@TypeOf(fd1))) < 0)
+    if (vm.copyout(p.pagetable.?, fdarray, @ptrCast(&fd0), @sizeOf(c_int)) < 0 or
+        vm.copyout(p.pagetable.?, fdarray + @sizeOf(c_int), @ptrCast(&fd1), @sizeOf(c_int)) < 0)
     {
-        p.ofile[fd0] = 0;
-        p.ofile[fd1] = 0;
+        p.ofile[@intCast(fd0)] = null;
+        p.ofile[@intCast(fd1)] = null;
         file.fileclose(rf);
         file.fileclose(wf);
-        return -1;
+        return ERR;
     }
     return 0;
 }

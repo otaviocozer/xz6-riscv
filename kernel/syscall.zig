@@ -88,28 +88,6 @@ pub export fn argstr(n: c_int, buf: [*]u8, max: c_int) c_int {
     return fetchstr(addr, buf, max);
 }
 
-// Prototypes for the functions that handle system calls.
-extern fn sys_fork() u64;
-extern fn sys_exit() u64;
-extern fn sys_wait() u64;
-extern fn sys_pipe() u64;
-extern fn sys_read() u64;
-extern fn sys_kill() u64;
-extern fn sys_exec() u64;
-extern fn sys_fstat() u64;
-extern fn sys_chdir() u64;
-extern fn sys_dup() u64;
-extern fn sys_getpid() u64;
-extern fn sys_sbrk() u64;
-extern fn sys_sleep() u64;
-extern fn sys_uptime() u64;
-extern fn sys_open() u64;
-extern fn sys_write() u64;
-extern fn sys_mknod() u64;
-extern fn sys_unlink() u64;
-extern fn sys_link() u64;
-extern fn sys_mkdir() u64;
-extern fn sys_close() u64;
 
 fn sys_stub() callconv(.c) noreturn {
     _ = printf.panic("panic: sys_stub\n");
@@ -120,24 +98,24 @@ const syscalls = [_]*const fn () callconv(.c) u64{
     &sysproc.sys_fork, // SYS_fork
     &sysproc.sys_exit, // SYS_exit
     &sysproc.sys_wait, // SYS_wait
-    &sys_pipe, // SYS_pipe
-    &sys_read, // SYS_read
+    &sysfile.sys_pipe, // SYS_pipe
+    &sysfile.sys_read, // SYS_read
     &sysproc.sys_kill, // SYS_kill
     &sysfile.sys_exec, // SYS_exec
-    &sys_fstat, // SYS_fstat
-    &sys_chdir, // SYS_chdir
-    &sys_dup, // SYS_dup
+    &sysfile.sys_fstat, // SYS_fstat
+    &sysfile.sys_chdir, // SYS_chdir
+    &sysfile.sys_dup, // SYS_dup
     &sysproc.sys_getpid, // SYS_getpid
     &sysproc.sys_sbrk, // SYS_sbrk
     &sysproc.sys_sleep, // SYS_sleep
     &sysproc.sys_uptime, // SYS_uptime
-    &sys_open, // SYS_open
-    &sys_write, // SYS_write
-    &sys_mknod, // SYS_mknod
-    &sys_unlink, // SYS_unlink
-    &sys_link, // SYS_link
-    &sys_mkdir, // SYS_mkdir
-    &sys_close, // SYS_close
+    &sysfile.sys_open, // SYS_open
+    &sysfile.sys_write, // SYS_write
+    &sysfile.sys_mknod, // SYS_mknod
+    &sysfile.sys_unlink, // SYS_unlink
+    &sysfile.sys_link, // SYS_link
+    &sysfile.sys_mkdir, // SYS_mkdir
+    &sysfile.sys_close, // SYS_close
 };
 
 // Main syscall handler function

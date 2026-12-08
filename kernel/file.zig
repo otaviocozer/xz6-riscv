@@ -176,7 +176,7 @@ pub export fn fileread(f: *file, addr: u64, n: c_int) c_int {
 
 // Write to file f.
 // addr is a user virtual address.
-export fn filewrite(f: *file, addr: u64, n: c_int) c_int {
+pub export fn filewrite(f: *file, addr: u64, n: c_int) c_int {
     var r: c_int = 0;
     var ret: c_int = 0;
 

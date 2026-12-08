@@ -97,7 +97,6 @@ pub fn build(b: *std.Build) void {
 
     const kernel_filenames = comptime [_][]const u8{
         "fs",
-        "sysfile",
         "printf",
     };
 

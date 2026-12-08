@@ -70,7 +70,7 @@ pub inline fn BBLOCK(b: c_uint, sb_var: superblock) c_uint {
 // Directory is a file containing a sequence of dirent structures.
 pub const DIRSIZ = 14;
 
-const dirent = extern struct {
+pub const dirent = extern struct {
     inum: c_ushort,
     name: [DIRSIZ]c_char,
 };
@@ -248,13 +248,14 @@ pub fn iinit() void {
 // Mark it as allocated by  giving it type type.
 // Returns an unlocked but allocated and referenced inode,
 // or NULL if there is no free inode.
-fn ialloc(dev: c_uint, var_type: c_short) ?*file.inode {
-    for (1..sb.ninodes) |inum| {
+pub fn ialloc(dev: c_uint, var_type: c_short) ?*file.inode {
+    var inum: c_uint = 1;
+    while (inum < sb.ninodes) : (inum += 1) {
         const bp = bio.bread(dev, IBLOCK(inum, sb));
-        const dinodes: [*]dinode = @ptrCast(bp.data);
-        const dip = dinodes[inum % IPB];
+        const dinodes: [*]dinode = @ptrCast(&bp.data);
+        const dip = &dinodes[inum % IPB]; // pointer into the buffer, not a copy
         if (dip.type == 0) { // a free inode
-            string.memset(@ptrCast(&dip), 0, @sizeOf(dinode));
+            _ = string.memset(@ptrCast(dip), 0, @sizeOf(dinode));
             dip.type = var_type;
             log.log_write(bp); // mark it allocated on the disk
             bio.brelse(bp);
@@ -262,15 +263,15 @@ fn ialloc(dev: c_uint, var_type: c_short) ?*file.inode {
         }
         bio.brelse(bp);
     }
-    printf.printf("ialloc: no inodes\n");
-    return 0;
+    _ = printf.printf("ialloc: no inodes\n", .{});
+    return null;
 }
 
 // Copy a modified in-memory inode to disk.
 // Must be called after every change to an ip->xxx field
 // that lives on disk.
 // Caller must hold ip->lock.
-fn iupdate(ip: *file.inode) void {
+pub fn iupdate(ip: *file.inode) void {
     const bp = bio.bread(ip.dev, IBLOCK(ip.inum, sb));
     const dinodes: [*]dinode = @ptrCast(bp.data[0..bp.data.len].ptr);
     var dip = &dinodes[ip.inum % IPB];
@@ -459,7 +460,7 @@ fn bmap(ip: *file.inode, bn_param: c_uint) c_uint {
 
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
-fn itrunc(ip: *file.inode) void {
+pub fn itrunc(ip: *file.inode) void {
     for (0..NDIRECT) |i| {
         if (ip.addrs[i] != 0) {
             bfree(@intCast(ip.dev), ip.addrs[i]);
@@ -591,7 +592,7 @@ pub fn writei(ip: *file.inode, user_src: c_int, src_param: u64, off_param: c_uin
 
 // Directories
 
-fn namecmp(s: [*:0]const u8, t: [*:0]const u8) c_int {
+pub fn namecmp(s: [*:0]const u8, t: [*:0]const u8) c_int {
     return string.strncmp(s, t, DIRSIZ);
 }
 
@@ -601,7 +602,7 @@ fn namecmpv2(s: [*:0]const u8, t: [*]const u8) c_int {
 
 // Look for a directory entry in a directory.
 // If found, set *poff to byte offset of entry.
-fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
+pub fn dirlookup(dp: *file.inode, name: [*:0]const u8, poff: ?*c_uint) ?*file.inode {
     if (dp.type != stat.T_DIR) {
         printf.panic("dirlookup not DIR");
     }
@@ -634,7 +635,7 @@ fn dirlookup(dp: *file.inode, name: [*:0]u8, poff: ?*c_uint) ?*file.inode {
 
 // Write a new directory entry (name, inum) into the directory dp.
 // Returns 0 on success, -1 on failure (e.g. out of disk blocks).
-pub fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int {
+pub fn dirlink(dp: *file.inode, name: [*:0]const u8, inum: c_uint) c_int {
     var off: u32 = 0;
     var de: dirent = undefined;
     var ip: ?*file.inode = null;
@@ -657,8 +658,8 @@ pub fn dirlink(dp: *file.inode, name: [*:0]u8, inum: c_uint) c_int {
         }
     }
 
-    string.strncpy(de.name, name, DIRSIZ);
-    de.inum = inum;
+    _ = string.strncpy(&de.name, name, DIRSIZ);
+    de.inum = @intCast(inum);
     if (writei(dp, 0, @intFromPtr(&de), off, @sizeOf(dirent)) != @sizeOf(dirent)) {
         return -1;
     }
@@ -763,6 +764,6 @@ pub fn namei(path: [*:0]const u8) ?*file.inode {
     return namex(path, 0, name_ptr);
 }
 
-pub fn nameiparent(path: [*:0]u8, name: [*:0]u8) ?*file.inode {
+pub fn nameiparent(path: [*:0]const u8, name: [*:0]u8) ?*file.inode {
     return namex(path, 1, name);
 }
