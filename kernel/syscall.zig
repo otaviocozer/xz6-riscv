@@ -118,19 +118,19 @@ fn sys_stub() callconv(.c) noreturn {
 const syscalls = [_]*const fn () callconv(.c) u64{
     &sys_stub, //NOTE: needed because C code uses designted initializer starting on one
     &sysproc.sys_fork, // SYS_fork
-    &sys_exit, // SYS_exit
-    &sys_wait, // SYS_wait
+    &sysproc.sys_exit, // SYS_exit
+    &sysproc.sys_wait, // SYS_wait
     &sys_pipe, // SYS_pipe
     &sys_read, // SYS_read
-    &sys_kill, // SYS_kill
+    &sysproc.sys_kill, // SYS_kill
     &sysfile.sys_exec, // SYS_exec
     &sys_fstat, // SYS_fstat
     &sys_chdir, // SYS_chdir
     &sys_dup, // SYS_dup
-    &sys_getpid, // SYS_getpid
-    &sys_sbrk, // SYS_sbrk
-    &sys_sleep, // SYS_sleep
-    &sys_uptime, // SYS_uptime
+    &sysproc.sys_getpid, // SYS_getpid
+    &sysproc.sys_sbrk, // SYS_sbrk
+    &sysproc.sys_sleep, // SYS_sleep
+    &sysproc.sys_uptime, // SYS_uptime
     &sys_open, // SYS_open
     &sys_write, // SYS_write
     &sys_mknod, // SYS_mknod
