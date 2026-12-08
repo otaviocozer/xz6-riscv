@@ -100,7 +100,6 @@ pub fn build(b: *std.Build) void {
         "vm",
         "syscall",
         "fs",
-        "log",
         "file",
         "sysfile",
         "printf",

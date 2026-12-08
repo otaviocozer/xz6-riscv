@@ -8,6 +8,7 @@ const printf = @import("printf.zig");
 const bio = @import("bio.zig");
 const string = @import("string.zig");
 const proc = @import("proc.zig");
+const std = @import("std");
 
 // Simple logging that allows concurrent FS system calls.
 //
@@ -49,9 +50,9 @@ const log_t = extern struct {
     lh: logheader,
 };
 
-extern var log: log_t;
+var log: log_t = std.mem.zeroes(log_t);
 
-pub fn initlog(dev: c_int, sb: *fs.superblock) void {
+pub export fn initlog(dev: c_int, sb: *fs.superblock) void {
     if (@sizeOf(logheader) >= fs.BSIZE) {
         printf.panic("initlog: too big logheader");
     }
@@ -112,7 +113,7 @@ fn recover_from_log() void {
 }
 
 // called at the start of each FS system call.
-pub fn begin_op() void {
+pub export fn begin_op() void {
     spinlock.acquire(&log.lock);
     while (true) {
         if (log.committing != 0) {
@@ -130,7 +131,7 @@ pub fn begin_op() void {
 
 // called at the end of each FS system call.
 // commits if this was the last outstanding operation.
-pub fn end_op() void {
+pub export fn end_op() void {
     var do_commit = false;
 
     spinlock.acquire(&log.lock);
@@ -192,7 +193,7 @@ fn commit() void {
 //   modify bp->data[]
 //   log_write(bp)
 //   brelse(bp)
-pub fn log_write(b: *buf.buf) void {
+pub export fn log_write(b: *buf.buf) void {
     spinlock.acquire(&log.lock);
     if (log.lh.n >= param.LOGSIZE or log.lh.n >= log.size - 1) {
         printf.panic("too big a transaction");
