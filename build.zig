@@ -7,9 +7,8 @@ pub fn build(b: *std.Build) void {
     // Standard optimization options allow the person running `zig build` to select
     // between Debug, ReleaseSafe, ReleaseFast, and ReleaseSmall. Here we do not
     // set a preferred release mode, allowing the user to decide how to optimize.
-    const optimize = .ReleaseSmall;
-    const kernel_optimize = .Debug;
-    // const kernel_optimize = .ReleaseSafe;
+    const optimize: std.builtin.OptimizeMode = .ReleaseSmall;
+    const kernel_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
 
     const user_flags = &[_][]const u8{
         "-Wall",               "-Werror",                 "-O",                   "-fno-omit-frame-pointer",
@@ -100,7 +99,6 @@ pub fn build(b: *std.Build) void {
         "vm",
         "syscall",
         "fs",
-        "file",
         "sysfile",
         "printf",
     };

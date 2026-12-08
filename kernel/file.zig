@@ -13,6 +13,7 @@ const log = @import("log.zig");
 const stat = @import("stat.zig");
 const vm = @import("vm.zig");
 const proc = @import("proc.zig");
+const std = @import("std");
 
 pub const file = extern struct {
     type: enum(u8) { FD_NONE, FD_PIPE, FD_INODE, FD_DEVICE },
@@ -52,26 +53,29 @@ pub const inode = extern struct {
     addrs: [fs.NDIRECT + 1]u32,
 };
 
+// optional: only registered devices (e.g. CONSOLE) have functions, the rest are null
 const devsw_t = extern struct {
-    read: *const fn (c_int, u64, c_int) callconv(.c) c_int,
-    write: *const fn (c_int, u64, c_int) callconv(.c) c_int,
+    read: ?*const fn (c_int, u64, c_int) callconv(.c) c_int,
+    write: ?*const fn (c_int, u64, c_int) callconv(.c) c_int,
 };
 
 pub const CONSOLE = 1;
 
-pub extern var devsw: [param.NDEV]devsw_t;
+pub var devsw: [param.NDEV]devsw_t = std.mem.zeroes([param.NDEV]devsw_t);
 
-extern var ftable: extern struct {
+const Ftable = extern struct {
     lock: spinlock.spinlock,
     file: [param.NFILE]file,
 };
+
+export var ftable: Ftable = std.mem.zeroes(Ftable);
 
 pub fn fileinit() void {
     spinlock.initlock(&ftable.lock, "ftable");
 }
 
 // Allocate a file structure.
-pub fn filealloc() ?*file {
+pub export fn filealloc() ?*file {
     spinlock.acquire(&ftable.lock);
     for (&ftable.file) |*f| {
         if (f.ref == 0) {
@@ -85,7 +89,7 @@ pub fn filealloc() ?*file {
 }
 
 // Increment ref count for file f.
-pub fn filedup(f: *file) *file {
+pub export fn filedup(f: *file) *file {
     spinlock.acquire(&ftable.lock);
     if (f.ref < 1) {
         printf.panic("filedup");
@@ -96,7 +100,7 @@ pub fn filedup(f: *file) *file {
 }
 
 // Close file f.  (Decrement ref count, close when reaches 0.)
-pub fn fileclose(f: *file) void {
+pub export fn fileclose(f: *file) void {
     spinlock.acquire(&ftable.lock);
     if (f.ref < 1) {
         printf.panic("fileclose");
@@ -123,15 +127,15 @@ pub fn fileclose(f: *file) void {
 
 // Get metadata about file f.
 // addr is a user virtual address, pointing to a struct stat.
-fn filestat(f: *file, addr: u64) c_int {
+pub export fn filestat(f: *file, addr: u64) c_int {
     const p = proc.myproc().?;
-    var st: stat = undefined;
+    var st: stat.stat = undefined;
 
     if (f.type == .FD_INODE or f.type == .FD_DEVICE) {
         fs.ilock(f.ip);
         fs.stati(f.ip, &st);
         fs.iunlock(f.ip);
-        if (vm.copyout(p.pagetable, addr, @ptrCast(&st), @sizeOf(@TypeOf(st))) < 0) {
+        if (vm.copyout(p.pagetable.?, addr, @ptrCast(&st), @sizeOf(@TypeOf(st))) < 0) {
             return -1;
         }
         return 0;
@@ -141,7 +145,7 @@ fn filestat(f: *file, addr: u64) c_int {
 
 // Read from file f.
 // addr is a user virtual address.
-fn fileread(f: *file, addr: u64, n: c_int) c_int {
+pub export fn fileread(f: *file, addr: u64, n: c_int) c_int {
     var r: c_int = 0;
 
     if (f.readable == 0) {
@@ -151,15 +155,16 @@ fn fileread(f: *file, addr: u64, n: c_int) c_int {
     if (f.type == .FD_PIPE) {
         r = pipe.piperead(f.pipe, addr, n);
     } else if (f.type == .FD_DEVICE) {
-        if (f.major < 0 or f.major >= param.NDEV or devsw[f.major].read != 0) {
+        if (f.major < 0 or f.major >= param.NDEV) {
             return -1;
         }
-        r = devsw[f.major].read(1, addr, n);
+        const read_fn = devsw[@intCast(f.major)].read orelse return -1;
+        r = read_fn(1, addr, n);
     } else if (f.type == .FD_INODE) {
         fs.ilock(f.ip);
-        r = fs.readi(f.ip, 1, addr, f.off, n);
+        r = fs.readi(f.ip, 1, addr, f.off, @bitCast(n));
         if (r > 0) {
-            f.off += r;
+            f.off += @intCast(r);
         }
         fs.iunlock(f.ip);
     } else {
@@ -171,7 +176,7 @@ fn fileread(f: *file, addr: u64, n: c_int) c_int {
 
 // Write to file f.
 // addr is a user virtual address.
-fn filewrite(f: *file, addr: u64, n: c_int) c_int {
+export fn filewrite(f: *file, addr: u64, n: c_int) c_int {
     var r: c_int = 0;
     var ret: c_int = 0;
 
@@ -182,10 +187,11 @@ fn filewrite(f: *file, addr: u64, n: c_int) c_int {
     if (f.type == .FD_PIPE) {
         ret = pipe.pipewrite(f.pipe, addr, n);
     } else if (f.type == .FD_DEVICE) {
-        if (f.major < 0 or f.major >= param.NDEV or devsw[f.major].write != 0) {
+        if (f.major < 0 or f.major >= param.NDEV) {
             return -1;
         }
-        ret = devsw[f.major].write(1, addr, n);
+        const write_fn = devsw[@intCast(f.major)].write orelse return -1;
+        ret = write_fn(1, addr, n);
     } else if (f.type == .FD_INODE) {
         // write a few blocks at a time to avoid exceeding
         // the maximum log transaction size, including
@@ -203,9 +209,10 @@ fn filewrite(f: *file, addr: u64, n: c_int) c_int {
 
             log.begin_op();
             fs.ilock(f.ip);
-            r = fs.writei(f.ip, 1, addr + i, f.off, n1);
+            const iu64: u64 = @intCast(i);
+            r = fs.writei(f.ip, 1, addr + iu64, f.off, @intCast(n1));
             if (r > 0) {
-                f.off += r;
+                f.off += @intCast(r);
             }
             fs.iunlock(f.ip);
             log.end_op();

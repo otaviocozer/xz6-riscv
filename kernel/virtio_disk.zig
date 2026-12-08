@@ -313,7 +313,7 @@ pub fn virtio_disk_rw(b: *buf.buf, write: c_int) void {
     fullBarrier();
 
     // tell the device another avail ring entry is available.
-    disk.avail.?.idx += 1; // not % NUM ...
+    disk.avail.?.idx +%= 1; // not % NUM ...
 
     fullBarrier();
 
@@ -358,7 +358,7 @@ pub fn virtio_disk_intr() void {
         b.disk = 0; // disk is done with buf
         proc.wakeup(@ptrCast(b));
 
-        disk.used_idx += 1;
+        disk.used_idx +%= 1;
     }
 
     spinlock.release(&disk.vdisk_lock);

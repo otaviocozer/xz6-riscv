@@ -273,7 +273,7 @@ fn ialloc(dev: c_uint, var_type: c_short) ?*file.inode {
 fn iupdate(ip: *file.inode) void {
     const bp = bio.bread(ip.dev, IBLOCK(ip.inum, sb));
     const dinodes: [*]dinode = @ptrCast(bp.data[0..bp.data.len].ptr);
-    var dip = dinodes[ip.inum % IPB];
+    var dip = &dinodes[ip.inum % IPB];
     dip.type = ip.type;
     dip.major = ip.major;
     dip.minor = ip.minor;
@@ -358,7 +358,7 @@ pub fn ilock(ip: ?*file.inode) void {
 }
 
 // Unlock the given inode.
-fn iunlock(ip: ?*file.inode) void {
+pub fn iunlock(ip: ?*file.inode) void {
     if (ip == null or !sleeplock.holdingsleep(&ip.?.lock) or ip.?.ref < 1) {
         printf.panic("iunlock");
     }
@@ -487,8 +487,11 @@ fn itrunc(ip: *file.inode) void {
 
 // Copy stat information from inode.
 // Caller must hold ip->lock.
-fn stati(ip: *file.inode, st: *stat.stat) void {
-    st.dev = ip.dev;
+pub fn stati(ip: *file.inode, st: *stat.stat) void {
+    if (ip.dev > std.math.maxInt(c_int)) {
+        printf.panic("stati: int overflow");
+    }
+    st.dev = @intCast(ip.dev);
     st.ino = ip.inum;
     st.type = ip.type;
     st.nlink = ip.nlink;
@@ -511,7 +514,7 @@ pub fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint
 
     var tot: i64 = 0;
     var m: i64 = 0;
-    var dst: i64 = @intCast(dst_param);
+    var dst: i64 = @bitCast(dst_param);
     while (tot < n_var) : ({
         tot += m;
         off += m;
@@ -524,7 +527,7 @@ pub fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint
         const bp = bio.bread(ip.dev, addr);
         m = min(n_var - tot, BSIZE - @mod(off, BSIZE));
         const idx: usize = @intCast(@mod(off, BSIZE));
-        if (proc.either_copyout(user_dst, @intCast(dst), @ptrCast(&bp.data[idx]), @intCast(m)) == -1) {
+        if (proc.either_copyout(user_dst, @bitCast(dst), @ptrCast(&bp.data[idx]), @intCast(m)) == -1) {
             bio.brelse(bp);
             tot = -1;
             break;
@@ -541,15 +544,20 @@ pub fn readi(ip: *file.inode, user_dst: c_int, dst_param: u64, off_param: c_uint
 // Returns the number of bytes successfully written.
 // If the return value is less than the requested n,
 // there was an error of some kind.
-fn writei(ip: *file.inode, user_src: c_int, src: u64, off: c_uint, n: c_uint) c_int {
-    if (off > ip.size or off + n < off) {
+pub fn writei(ip: *file.inode, user_src: c_int, src_param: u64, off_param: c_uint, n: c_uint) c_int {
+    // parameters are constant in Zig; C modifies off and src in the loop
+    var off = off_param;
+    var src = src_param;
+
+    // C's `off + n < off` relies on wraparound; Zig would panic, so check overflow explicitly
+    if (off > ip.size or @addWithOverflow(off, n)[1] != 0) {
         return -1;
     }
     if (off + n > MAXFILE * BSIZE) {
         return -1;
     }
-    var tot: usize = 0;
-    var m: usize = 0;
+    var tot: c_uint = 0;
+    var m: c_uint = 0;
     while (tot < n) : ({
         tot += m;
         off += m;
@@ -561,7 +569,7 @@ fn writei(ip: *file.inode, user_src: c_int, src: u64, off: c_uint, n: c_uint) c_
         }
         const bp = bio.bread(ip.dev, addr);
         m = min(n - tot, BSIZE - off % BSIZE);
-        if (proc.either_copyin(bp.data + (off % BSIZE), user_src, src, m) == -1) {
+        if (proc.either_copyin(&bp.data[off % BSIZE], user_src, src, m) == -1) {
             bio.brelse(bp);
             break;
         }
@@ -578,7 +586,7 @@ fn writei(ip: *file.inode, user_src: c_int, src: u64, off: c_uint, n: c_uint) c_
     // block to ip->addrs[].
     iupdate(ip);
 
-    return tot;
+    return @intCast(tot); // tot <= n <= MAXFILE*BSIZE, fits in c_int
 }
 
 // Directories
