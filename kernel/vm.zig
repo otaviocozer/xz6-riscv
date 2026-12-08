@@ -7,7 +7,7 @@ const printf = @import("printf.zig");
 const std = @import("std");
 
 //the kernel's page table.
-extern var kernel_pagetable: riscv.pagetable_t;
+export var kernel_pagetable: riscv.pagetable_t = undefined;
 
 var etext = @extern([*]u8, .{ .name = "etext" }); // kernel.ld sets this to end of kernel code.
 
@@ -355,7 +355,7 @@ pub fn uvmclear(pagetable: riscv.pagetable_t, va: u64) void {
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
-pub fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int {
+pub export fn copyout(pagetable: riscv.pagetable_t, dstva: u64, src: [*]u8, len: u64) c_int {
     var src_var = src;
     var len_var = len;
     var dstva_var = dstva;
